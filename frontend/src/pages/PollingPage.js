@@ -2,8 +2,9 @@ import React, { useState, useEffect, useCallback, useRef } from 'react';
 import {
   Plus, Trash2, CheckCircle, XCircle,
   AlertCircle, Loader, FileText, ToggleRight, ToggleLeft, BarChart3,
-  Clock, Users, Link2, Eye, Edit3, Save, ImagePlus, X,
+  Clock, Users, Link2, Eye, Edit3, Save, ImagePlus, X, Presentation,
 } from 'lucide-react';
+import { useNavigate } from 'react-router-dom';
 import {
   listPolls, createPoll, deletePoll, updatePoll, getPollResults, deletePollVote, uploadSurveyImage,
 } from '../services/api';
@@ -100,6 +101,7 @@ export default function PollingPage() {
   const [editTitle, setEditTitle] = useState('');
   const [editQuestions, setEditQuestions] = useState([]);
   const [savingEdit, setSavingEdit] = useState(false);
+  const navigate = useNavigate();
 
   const fetchPolls = useCallback(async () => {
     try { const res = await listPolls(); setPolls(res.data || []); }
@@ -450,6 +452,10 @@ export default function PollingPage() {
                       <Edit3 size={13} /> {isEditing ? 'Cancel' : 'Edit'}
                     </button>
                     <button className="btn btn-sm btn-outline" onClick={() => viewResults(p.id)}><BarChart3 size={13} /> {isExpanded ? 'Hide' : 'Results'}</button>
+                    <button className="btn btn-sm btn-outline" onClick={() => navigate(`/live-polls/${p.id}`)}
+                      title="Run this poll live: presenter screen, PowerPoint, join code">
+                      <Presentation size={13} /> Present
+                    </button>
                     <button className="btn btn-sm btn-secondary" onClick={() => copyLink(p.token)}>
                       {copiedId === p.token ? <><CheckCircle size={12} style={{ color: 'var(--color-success)' }} /> Copied</> : <><Link2 size={12} /> Link</>}
                     </button>
@@ -544,6 +550,8 @@ export default function PollingPage() {
                           const isText = q.type === 'text';
                           const opts = (q.options || []).map(normalizeOption);
                           const qTallies = (pollResults.tallies || {})[qi] || (pollResults.tallies || {})[String(qi)] || {};
+                          // Live votes answer one question each, so share is of this question's respondents.
+                          const qBase = (pollResults.respondents || {})[String(qi)] ?? pollResults.total_votes;
                           return (
                             <div key={qi} style={{ marginBottom: 20, padding: '12px 14px', background: 'var(--color-bg)', borderRadius: 'var(--radius-sm)', border: '1px solid var(--color-border-light)' }}>
                               <div style={{ fontSize: '0.88rem', fontWeight: 600, marginBottom: 10, display: 'flex', alignItems: 'center', gap: 6 }}>
@@ -569,7 +577,7 @@ export default function PollingPage() {
                               ) : (
                                 opts.map((o, oi) => {
                                   const votes = qTallies[oi] || qTallies[String(oi)] || 0;
-                                  const pct = pollResults.total_votes > 0 ? Math.round((votes / pollResults.total_votes) * 100) : 0;
+                                  const pct = qBase > 0 ? Math.round((votes / qBase) * 100) : 0;
                                   return (
                                     <div key={oi} style={{ marginBottom: 6 }}>
                                       <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 3 }}>

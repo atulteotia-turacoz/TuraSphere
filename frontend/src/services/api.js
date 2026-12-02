@@ -257,6 +257,18 @@ export const deletePollVote = (pollId, voteId) => api.delete(`/polls/${pollId}/v
 export const getPublicPoll = (token) => api.get(`/public/poll/${token}`);
 export const submitPollVote = (token, data) => api.post(`/public/poll/${token}/vote`, data);
 
+// Live presenting (Slido-style): presenter screen, join by code, PowerPoint
+export const downloadPollPptx = (id) =>
+  api.get(`/polls/${id}/pptx`, { params: { origin: window.location.origin }, responseType: 'blob' });
+export const resolvePollJoinCode = (code) => api.get(`/public/join/${encodeURIComponent(code)}`);
+export const getPublicPollLive = (token) => api.get(`/public/poll/${token}/live`);
+export const getPresentState = (key) => api.get(`/public/present/${key}`);
+export const controlPresent = (key, data) => api.post(`/public/present/${key}/control`, data);
+export const pollQrUrl = (token) =>
+  `${API_BASE}/public/poll/${token}/qr.png?origin=${encodeURIComponent(window.location.origin)}`;
+export const officeAddinManifestUrl = () =>
+  `${API_BASE}/public/office-addin/manifest.xml?origin=${encodeURIComponent(window.location.origin)}`;
+
 // ─── MABM (Medical Advisory Board Meeting) module ──────────────────────────
 // Backend uses snake_case; frontend keeps camelCase. Adapters handle the diff
 // so consumers don't need to think about it.

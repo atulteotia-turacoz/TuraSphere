@@ -348,6 +348,9 @@ CALL tq_add_column('polls', 'show_results', 'BOOL NOT NULL DEFAULT 1');
 CALL tq_add_column('polls', 'require_name', 'BOOL NOT NULL DEFAULT 0');
 CALL tq_add_column('polls', 'token', 'VARCHAR(64) NULL');
 CALL tq_add_column('polls', 'status', 'ENUM(''draft'',''active'',''closed'') NOT NULL DEFAULT ''draft''');
+CALL tq_add_column('polls', 'join_code', 'VARCHAR(10) NULL');
+CALL tq_add_column('polls', 'present_token', 'VARCHAR(64) NULL');
+CALL tq_add_column('polls', 'live_question', 'INT NULL');
 CALL tq_add_column('polls', 'created_at', 'DATETIME NULL');
 CALL tq_add_column('polls', 'updated_at', 'DATETIME NULL');
 

@@ -115,3 +115,15 @@ WHERE NOT EXISTS (SELECT 1 FROM kol_pending p WHERE p.user_id = @owner_id AND (
 --   'text','textarea','number','select','multi_select','radio','checkbox',
 --   'rating','date','email','phone','url','time','yes_no','linear_scale',
 --   'file_upload','section_header','page_break','matrix','nps') NOT NULL;
+
+-- =====================================================================
+-- 2026-12-02 · Polls: live presenting (join code, presenter key, live question)
+-- =====================================================================
+-- Auto-applied when the backend starts (app/main.py); only needed by hand if that
+-- step logged "[polls.live migration] skipped". Run each line only if the column is
+-- missing. Existing polls get a code and key the first time the Polling page loads.
+-- ALTER TABLE polls ADD COLUMN join_code VARCHAR(10) NULL;
+-- CREATE UNIQUE INDEX ix_polls_join_code ON polls (join_code);
+-- ALTER TABLE polls ADD COLUMN present_token VARCHAR(64) NULL;
+-- CREATE UNIQUE INDEX ix_polls_present_token ON polls (present_token);
+-- ALTER TABLE polls ADD COLUMN live_question INT NULL;

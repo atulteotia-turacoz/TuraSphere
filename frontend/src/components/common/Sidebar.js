@@ -5,7 +5,7 @@ import LogoMark from './LogoMark';
 import {
   LayoutDashboard, ClipboardCheck, Settings,
   FileText, BarChart3, Landmark, X, BookOpen, MessageSquare, BookMarked,
-  LifeBuoy,
+  LifeBuoy, Radio,
 } from 'lucide-react';
 
 // Every module slug the nav knows about, grouped. Publications / Consensus /
@@ -19,6 +19,8 @@ const NAV_GROUPS = [
       { slug: 'advisory_boards', path: '/advisory-boards', label: 'Advisory Board', icon: Landmark },
       { slug: 'surveys', path: '/surveys', label: 'Surveys', icon: FileText },
       { slug: 'polling', path: '/polling', label: 'Polling', icon: BarChart3 },
+      // Same entitlement as Polling: it runs those polls live (screen, PowerPoint).
+      { slug: 'polling', path: '/live-polls', label: 'Live Polls', icon: Radio },
     ],
   },
   {
@@ -121,9 +123,9 @@ export default function Sidebar({ collapsed, drawerOpen, onCloseDrawer, allowedS
               <div className="sidebar-group-label">
                 <span className="sidebar-label">{group.label}</span>
               </div>
-              {group.items.map(({ slug, path, label, icon: Icon, soon }) => (
+              {group.items.map(({ path, label, icon: Icon, soon }) => (
                 <Link
-                  key={slug}
+                  key={path}
                   to={path}
                   className={`sidebar-link${isActive(path) ? ' active' : ''}`}
                   title={collapsed ? label : undefined}

@@ -1,13 +1,16 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { useParams } from 'react-router-dom';
-import { AlertCircle, CheckCircle, Loader, BarChart3 } from 'lucide-react';
+import { AlertCircle, CheckCircle, Loader, BarChart3, Radio } from 'lucide-react';
 import 'react-quill-new/dist/quill.snow.css';
-import { getPublicPoll, submitPollVote } from '../services/api';
+import { getPublicPoll, submitPollVote, getPublicPollLive } from '../services/api';
 import ThemeToggle from '../components/common/ThemeToggle';
 
 const API_BASE = process.env.REACT_APP_API_URL || 'http://localhost:8000';
 const BACKEND_URL = API_BASE.replace('/api/v1', '');
 const resolveImg = (url) => (!url ? null : url.startsWith('http') ? url : `${BACKEND_URL}${url}`);
+const LIVE_REFRESH_MS = 2500;
+const votedKey = (token) => `tq_poll_live_voted:${token}`;
+const readVoted = (token) => { try { return JSON.parse(localStorage.getItem(votedKey(token)) || '[]'); } catch { return []; } };
 const normalizeOpt = (o) => (typeof o === 'string' ? { text: o, image: '' } : { text: o?.text || '', image: o?.image || '' });
 
 export default function PublicPollPage() {
@@ -22,23 +25,54 @@ export default function PublicPollPage() {
   const [voted, setVoted] = useState(false);
   const [tallies, setTallies] = useState({});
   const [totalVotes, setTotalVotes] = useState(0);
+  const [respondents, setRespondents] = useState({});
   const [error, setError] = useState('');
+  // Live session: the presenter activates one question at a time and this page
+  // follows it. liveVoted = questions this device already answered (per poll).
+  const [liveQ, setLiveQ] = useState(null);
+  const [liveVoted, setLiveVoted] = useState(() => readVoted(token));
+  const [notOpen, setNotOpen] = useState(false); // 410: closed/draft — wait for the presenter
+  const [liveClosed, setLiveClosed] = useState(false);
 
+  const applyResults = useCallback((d) => {
+    if (d.tallies) setTallies(d.tallies);
+    if (d.respondents) setRespondents(d.respondents);
+    if (d.total_votes !== undefined) setTotalVotes(d.total_votes || 0);
+  }, []);
+
+  const load = useCallback(async () => {
+    try {
+      const res = await getPublicPoll(token);
+      setPoll(res.data);
+      setPageError(''); setNotOpen(false);
+      setLiveQ(res.data.live_question ?? null);
+      applyResults(res.data);
+    } catch (err) {
+      const st = err.response?.status;
+      if (st === 404) setPageError('This poll does not exist.');
+      else if (st === 410) { setPageError('This poll is not accepting votes right now.'); setNotOpen(true); }
+      else setPageError('Failed to load poll.');
+    } finally { setLoading(false); }
+  }, [token, applyResults]);
+
+  useEffect(() => { load(); }, [load]);
+
+  // Follow the presenter: which question is live, running results, and the poll
+  // opening (from a "not accepting votes" screen) or locking.
   useEffect(() => {
-    async function load() {
+    if (pageError && !notOpen) return undefined;
+    const t = setInterval(async () => {
       try {
-        const res = await getPublicPoll(token);
-        setPoll(res.data);
-        if (res.data.tallies) { setTallies(res.data.tallies); setTotalVotes(res.data.total_votes || 0); }
-      } catch (err) {
-        const st = err.response?.status;
-        if (st === 404) setPageError('This poll does not exist.');
-        else if (st === 410) setPageError('This poll is no longer accepting votes.');
-        else setPageError('Failed to load poll.');
-      } finally { setLoading(false); }
-    }
-    load();
-  }, [token]);
+        const res = await getPublicPollLive(token);
+        const d = res.data;
+        if (notOpen) { if (d.status === 'active') load(); return; }
+        setLiveQ(d.live_question ?? null);
+        setLiveClosed(d.status !== 'active');
+        applyResults(d);
+      } catch { /* keep the last state; next tick retries */ }
+    }, LIVE_REFRESH_MS);
+    return () => clearInterval(t);
+  }, [token, pageError, notOpen, load, applyResults]);
 
   const toggleOption = (qi, oi, allowMultiple) => {
     setAnswers(prev => {
@@ -54,20 +88,27 @@ export default function PublicPollPage() {
     setError('');
     const questions = poll.questions || [];
     // Validate at least one answer
-    const hasAnswer = Object.values(answers).some(a => Array.isArray(a) ? a.length > 0 : (a || '').trim());
+    const hasAnswer = (liveQ !== null ? [answers[liveQ]] : Object.values(answers))
+      .some(a => Array.isArray(a) ? a.length > 0 : (a || '').trim());
     if (!hasAnswer) { setError('Please answer at least one question'); return; }
     if (poll.require_name && !voterName.trim()) { setError('Name is required'); return; }
 
     setSubmitting(true);
     try {
+      const live = liveQ !== null;
       const res = await submitPollVote(token, {
-        answers,
+        answers: live ? { [liveQ]: answers[liveQ] } : answers,
         voter_name: voterName.trim() || null,
         voter_email: voterEmail.trim() || null,
       });
-      setVoted(true);
-      setTallies(res.data.tallies || {});
-      setTotalVotes(res.data.total_votes || 0);
+      if (live) {
+        const next = [...new Set([...liveVoted, liveQ])];
+        setLiveVoted(next);
+        try { localStorage.setItem(votedKey(token), JSON.stringify(next)); } catch { /* private mode */ }
+      } else {
+        setVoted(true);
+      }
+      applyResults(res.data);
     } catch (err) {
       setError(err.response?.data?.detail || 'Vote failed');
     } finally { setSubmitting(false); }
@@ -87,7 +128,13 @@ export default function PublicPollPage() {
 
   const questions = poll.questions || [];
   const coverImg = resolveImg(poll.cover_image);
-  const showResults = voted || (poll.show_results && totalVotes > 0);
+  const isLive = liveQ !== null && liveQ < questions.length;
+  const liveDone = isLive && liveVoted.includes(liveQ);
+  const qVoted = (qi) => (isLive ? liveVoted.includes(qi) : voted);
+  const showResults = isLive ? (poll.show_results && liveDone) : (voted || (poll.show_results && totalVotes > 0));
+  const visible = isLive ? [liveQ] : questions.map((_, i) => i);
+  const canSubmit = isLive ? !liveDone && !liveClosed : !voted;
+  const liveHasAnswer = isLive && (Array.isArray(answers[liveQ]) ? answers[liveQ].length > 0 : !!(answers[liveQ] || '').trim());
 
   return (
     <div style={{ minHeight: '100vh', background: 'var(--color-bg)', padding: '40px 16px' }}>
@@ -109,7 +156,24 @@ export default function PublicPollPage() {
 
         {error && <div className="alert alert-error" style={{ marginBottom: 16 }}><AlertCircle size={16} /> {error}</div>}
 
-        {voted && (
+        {isLive && (
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8, marginBottom: 16, fontSize: '0.85rem', fontWeight: 600,
+            color: liveClosed ? 'var(--color-text-secondary)' : 'var(--color-error-text)' }}>
+            <Radio size={16} /> {liveClosed ? 'Voting is closed for now' : `Live question ${liveQ + 1} of ${questions.length}`}
+          </div>
+        )}
+
+        {liveDone && (
+          <div style={{ textAlign: 'center', marginBottom: 20, padding: 16, background: 'var(--color-success-bg)', borderRadius: 'var(--radius)' }}>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8 }}>
+              <CheckCircle size={20} style={{ color: 'var(--color-success-text)' }} />
+              <span style={{ color: 'var(--color-success-text)', fontWeight: 600 }}>Answer sent!</span>
+            </div>
+            <div style={{ fontSize: '0.82rem', color: 'var(--color-text-secondary)', marginTop: 4 }}>The next question will appear here automatically.</div>
+          </div>
+        )}
+
+        {voted && !isLive && (
           <div style={{ textAlign: 'center', marginBottom: 20, padding: 16, background: 'var(--color-success-bg)', borderRadius: 'var(--radius)', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8 }}>
             <CheckCircle size={20} style={{ color: 'var(--color-success-text)' }} />
             <span style={{ color: 'var(--color-success-text)', fontWeight: 600 }}>Your vote has been recorded!</span>
@@ -118,11 +182,15 @@ export default function PublicPollPage() {
 
         {/* Questions */}
         {questions.map((q, qi) => {
+          if (!visible.includes(qi)) return null;
+          const voted = qVoted(qi);
           const isText = q.type === 'text';
           const opts = (q.options || []).map(normalizeOpt);
           const selected = answers[qi] || [];
           const allowMultiple = q.allow_multiple;
           const qTallies = tallies[qi] || tallies[String(qi)] || {};
+          // Share of the people who answered THIS question (a live vote answers one).
+          const qBase = respondents[qi] ?? respondents[String(qi)] ?? totalVotes;
 
           return (
             <div key={qi} className="card" style={{ marginBottom: 16, padding: '24px 28px' }}>
@@ -152,7 +220,7 @@ export default function PublicPollPage() {
                 {opts.map((opt, oi) => {
                   const isSelected = selected.includes(oi);
                   const votes = qTallies[oi] || qTallies[String(oi)] || 0;
-                  const pct = totalVotes > 0 ? Math.round((votes / totalVotes) * 100) : 0;
+                  const pct = qBase > 0 ? Math.round((votes / qBase) * 100) : 0;
                   const optImg = resolveImg(opt.image);
 
                   return (
@@ -194,7 +262,7 @@ export default function PublicPollPage() {
         })}
 
         {/* Voter info + Submit */}
-        {!voted && (
+        {canSubmit && (
           <div className="card" style={{ padding: '20px 24px', marginBottom: 16 }}>
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))', gap: 12, marginBottom: 14 }}>
               <div className="form-group" style={{ marginBottom: 0 }}>
@@ -209,14 +277,14 @@ export default function PublicPollPage() {
               </div>
             </div>
             <button className="btn btn-primary btn-lg btn-block" onClick={handleVote}
-              disabled={submitting || Object.values(answers).every(a => Array.isArray(a) ? a.length === 0 : !(a || '').trim())}
+              disabled={submitting || (isLive ? !liveHasAnswer : Object.values(answers).every(a => Array.isArray(a) ? a.length === 0 : !(a || '').trim()))}
               style={{ width: '100%' }}>
               {submitting ? <><Loader size={18} className="spinning" /> Voting...</> : <><BarChart3 size={18} /> Submit Vote</>}
             </button>
           </div>
         )}
 
-        {showResults && (
+        {showResults && !isLive && (
           <div style={{ textAlign: 'center', fontSize: '0.85rem', color: 'var(--color-text-secondary)' }}>
             Total: <strong>{totalVotes}</strong> vote{totalVotes !== 1 ? 's' : ''}
           </div>

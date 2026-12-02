@@ -106,3 +106,39 @@ Each option in the Create and Edit poll forms has an image button: upload, previ
 | `frontend/src/pages/PollingPage.js` | New `OptionImageButton`. Options are `{text, image}` in form state. New `serializeOptions`, `optionHasContent`, `normalizeOption`. Results show a thumbnail per option. |
 | `frontend/src/pages/PublicPollPage.js` | Option image in a fixed box with `object-fit: contain`. |
 | `frontend/src/pages/PublicClientPortalPage.js` | `RoomPolls` shows a thumbnail per option. New `resolveImg`. |
+
+## Polling — live presenting like Slido (2026-12-02)
+
+Each poll on `/polling` has a **Present** button. It opens a panel with the join code and QR code, **Present** (the full-screen presenter screen), **Copy presenter link**, **Download .pptx** and the PowerPoint add-in manifest. Deploy the backend first, because the new pages call its new routes.
+
+| File | Change |
+|---|---|
+| `frontend/src/pages/PollPresentPage.js` | **New.** `/present/:key` presenter screen, and `LivePollView`, which the add-in reuses. Refreshes every 1.5 s. Animated result bars with the leading option highlighted, and response cards for text questions. ←/→/Space switch the live question; H hides results; F full screen; Q enlarges the QR. Also Activate, Stop live, Lock/Open voting. `?q=N` activates question N on load (the deck's links use this). When no question is live, it shows a full-screen join screen. |
+| `frontend/src/pages/PollJoinPage.js` | **New.** `/join` (enter the code) and `/join/:code` (the QR link, which joins straight away). Both redirect to `/poll/:token`. |
+| `frontend/src/pages/OfficePollAddin.js` | **New.** `/office/poll`, the PowerPoint content add-in page. Loads office.js and restores `history.pushState/replaceState`, which office.js blanks. The user pastes the presenter link and picks a question (or "follow live"). The choice is saved in the .pptx through Office document settings. "Change poll" shows only in edit view. |
+| `frontend/src/pages/PublicPollPage.js` | Live mode: checks `/public/poll/{token}/live` every 2.5 s. While a question is live, only that question is shown. Each answer submits just that question, and the questions this device has answered are kept in localStorage (`tq_poll_live_voted:{token}`). Shows "Answer sent, next question will appear automatically" and a "Voting is closed" state. A poll that was closed or a draft when opened now reloads by itself once the presenter opens it. Percentages use per-question `respondents`. |
+| `frontend/src/pages/PollingPage.js` | New `PresentPanel` and a **Present** button on each poll row. Results percentages use per-question `respondents`. |
+| `frontend/src/services/api.js` | `downloadPollPptx`, `resolvePollJoinCode`, `getPublicPollLive`, `getPresentState`, `controlPresent`, `pollQrUrl`, `officeAddinManifestUrl`. |
+| `frontend/src/App.js` | Public routes `/join`, `/join/:code`, `/present/:key`, `/office/poll`. |
+
+## Live Polls — separate Slido-style screens (2026-12-02, same day, follow-up)
+
+The inline Present panel on `/polling` was hard to follow, so it is replaced by its own screens. A new **Live Polls** entry in the sidebar (same `polling` entitlement) opens them. The presenter screen, PowerPoint slides and add-in now use the brand green instead of indigo.
+
+| File | Change |
+|---|---|
+| `frontend/src/pages/LivePollsPage.js` | **New.** `/live-polls`: tabs with counts (All / Live & active / Drafts / Past), search by name or `#code`, and a table showing poll details, `#code`, status (Live · Qn / Open for votes / Draft / Closed, with time ago), votes, and Open / Present. 10 polls per page. |
+| `frontend/src/pages/LivePollWorkspace.js` | **New.** `/live-polls/:id`. Header with status, `#code`, PowerPoint download and Present. Left: question list with a play/stop button per question (play makes it live). Right: a 16:9 screen preview with live results, plus Make live / Stop live, Hide results and Lock voting. Below, under "Share & present": Audience joins (QR, code, copy buttons), PowerPoint slides (3 steps, download) and Live results inside a slide (add-in, 3 steps). |
+| `frontend/src/pages/PollingPage.js` | `PresentPanel` removed. The **Present** button now goes to `/live-polls/:id`. |
+| `frontend/src/pages/PollPresentPage.js` | `ChoiceResults` / `TextResults` are exported for the preview. Palette changed to brand green. |
+| `frontend/src/pages/OfficePollAddin.js` | Accent colour changed to brand green. |
+| `frontend/src/components/common/Sidebar.js` | "Live Polls" item. Link `key` is the path, because two items share the `polling` slug. |
+| `frontend/src/components/common/Breadcrumbs.js` | `'live-polls': 'Live Polls'`. |
+| `frontend/src/App.js` | Protected routes `/live-polls`, `/live-polls/:id`. |
+
+## Live Polls workspace — layout fixes for long questions (2026-12-02, follow-up)
+
+| File | Change |
+|---|---|
+| `frontend/src/pages/LivePollWorkspace.js` | The screen preview grows with its content instead of clipping at 16:9, so every option shows. Long question titles get a smaller font (`titleSize`). Every "Share & present" card ends in the same stack of full-width buttons (`.lp-card-actions`); the PowerPoint card gains "Open presenter screen". The join card's QR and code text are resized. |
+| `frontend/src/pages/PollPresentPage.js` | Questions over 55 or 100 characters get a smaller title on the presenter screen. |

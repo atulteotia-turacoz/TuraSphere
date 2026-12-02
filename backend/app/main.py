@@ -459,6 +459,24 @@ def on_startup():
         except Exception as e:
             print(f"[hcp_profiles.advisory_board migration] skipped: {e}")
 
+        # ── Polls: live presentation (join code, presenter key, active question) ──
+        # Existing polls get their code and key on first use (polls._ensure_live_keys).
+        try:
+            insp = inspect(engine)
+            if "polls" in insp.get_table_names():
+                cols = {c["name"] for c in insp.get_columns("polls")}
+                with engine.begin() as conn:
+                    if "join_code" not in cols:
+                        conn.execute(text("ALTER TABLE polls ADD COLUMN join_code VARCHAR(10) NULL"))
+                        conn.execute(text("CREATE UNIQUE INDEX ix_polls_join_code ON polls (join_code)"))
+                    if "present_token" not in cols:
+                        conn.execute(text("ALTER TABLE polls ADD COLUMN present_token VARCHAR(64) NULL"))
+                        conn.execute(text("CREATE UNIQUE INDEX ix_polls_present_token ON polls (present_token)"))
+                    if "live_question" not in cols:
+                        conn.execute(text("ALTER TABLE polls ADD COLUMN live_question INT NULL"))
+        except Exception as e:
+            print(f"[polls.live migration] skipped: {e}")
+
         # ── MABM: add public_token to meeting_documents (public share links) ──
         try:
             insp = inspect(engine)

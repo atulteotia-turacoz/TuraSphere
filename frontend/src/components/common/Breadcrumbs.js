@@ -10,6 +10,7 @@ const LABELS = {
   'advisory-boards': 'Advisory Boards',
   surveys: 'Surveys',
   polling: 'Polling',
+  'live-polls': 'Live Polls',
   account: 'My Account',
   hcp: 'HCP',
   new: 'New Assessment',

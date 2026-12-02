@@ -23,9 +23,14 @@ import SurveyEditPage from './pages/SurveyEditPage';
 import SurveyResultsPage from './pages/SurveyResultsPage';
 import PublicSurveyPage from './pages/PublicSurveyPage';
 import PublicPollPage from './pages/PublicPollPage';
+import PollPresentPage from './pages/PollPresentPage';
+import PollJoinPage from './pages/PollJoinPage';
+import OfficePollAddin from './pages/OfficePollAddin';
 import PublicMeetingJoinPage from './pages/PublicMeetingJoinPage';
 import PublicClientPortalPage from './pages/PublicClientPortalPage';
 import PollingPage from './pages/PollingPage';
+import LivePollsPage from './pages/LivePollsPage';
+import LivePollWorkspace from './pages/LivePollWorkspace';
 import AdvisoryBoardsPage from './pages/AdvisoryBoardsPage';
 import MeetingRoomPage from './pages/MeetingRoomPage';
 
@@ -115,6 +120,11 @@ export default function App() {
       <Route path="/form/:token" element={<PublicFormPage />} />
       <Route path="/survey/:token" element={<PublicSurveyPage />} />
       <Route path="/poll/:token" element={<PublicPollPage />} />
+      {/* Live poll presenting (Slido-style): audience join, presenter screen, PowerPoint add-in */}
+      <Route path="/join" element={<PollJoinPage />} />
+      <Route path="/join/:code" element={<PollJoinPage />} />
+      <Route path="/present/:key" element={<PollPresentPage />} />
+      <Route path="/office/poll" element={<OfficePollAddin />} />
       <Route path="/meeting/join/:token" element={<PublicMeetingJoinPage />} />
       <Route path="/client/:token" element={<PublicClientPortalPage />} />
 
@@ -128,6 +138,8 @@ export default function App() {
       <Route path="/surveys/:id/edit" element={<ProtectedPage><SurveyEditPage /></ProtectedPage>} />
       <Route path="/surveys/:id/results" element={<ProtectedPage><SurveyResultsPage /></ProtectedPage>} />
       <Route path="/polling" element={<ProtectedPage><PollingPage /></ProtectedPage>} />
+      <Route path="/live-polls" element={<ProtectedPage><LivePollsPage /></ProtectedPage>} />
+      <Route path="/live-polls/:id" element={<ProtectedPage><LivePollWorkspace /></ProtectedPage>} />
       <Route path="/hcp/new" element={<ProtectedPage><NewHCPPage /></ProtectedPage>} />
       {/* Same form in re-assessment mode: the record exists, so the fields
           arrive pre-filled and saving updates instead of creating. */}

@@ -224,3 +224,23 @@ New `nps` question type: respondents pick 0-10, and the results show the score (
 | `backend/app/services/meeting_engagement_stats.py` | Engagement survey rows for an NPS question carry an `nps` block. |
 | `backend/tests/test_survey_nps.py` | **New.** Band edges, score, 0 as an answer, no answers, invalid answers. |
 | `deployment/transfer/fix_missing_columns.sql` | `question_type` ENUM includes `nps`. |
+
+## Polling — live presenting like Slido: presenter screen, join code, PowerPoint (2026-12-02)
+
+Polls can now be run live. The presenter activates one question at a time and every participant's phone switches to it. Results update on the presenter screen as votes arrive. The audience joins at `/join` with a 6-digit code or by scanning a QR code. Each poll can be downloaded as a `.pptx` (a join slide, then one slide per question with a "Show live results" button). A PowerPoint content add-in shows the live results inside a slide.
+
+**Schema:** three new nullable columns on `polls`: `join_code VARCHAR(10)` (unique), `present_token VARCHAR(64)` (unique), `live_question INT`. The backend adds them on start. Existing polls get their code and key the first time the Polling page lists them. The SQL is in `04_DATABASE_QUERIES.sql` if you want to run it by hand.
+
+**New dependency:** `segno==1.6.6` (pure-Python QR codes). Run `pip install -r requirements.txt` in the server venv before restarting.
+
+**Behaviour change:** percentages in the vote results now use the number of people who answered that question, not the total number of votes. A live vote answers one question, so the old way gave wrong percentages. For a normal poll where everyone answered every question, the numbers are the same as before.
+
+| File | Change |
+|---|---|
+| `backend/app/models/poll.py` | Columns `join_code`, `present_token`, `live_question`. |
+| `backend/app/main.py` | Startup migration `[polls.live migration]` adds the three columns and their unique indexes. |
+| `backend/app/api/endpoints/polls.py` | New helpers: `_respondent_counts`, `_text_answers`, `_ensure_live_keys`, `_public_base` (origin whitelist regex, falls back to `APP_PUBLIC_URL`), `_present_state`. Poll dicts include `join_code`, `present_token`, `live_question`; results and public payloads include `respondents`. The vote endpoint re-reads the poll after commit instead of adding the new vote to the tallies by hand. **New routes:** `GET /polls/{id}/pptx` (auth), `GET /public/join/{code}`, `GET /public/poll/{token}/qr.png`, `GET /public/poll/{token}/live`, `GET /public/present/{key}`, `POST /public/present/{key}/control` (`question` and/or `status`; activating a question also opens voting), `GET /public/office-addin/manifest.xml`. |
+| `backend/app/services/poll_pptx.py` | **New.** `build_poll_pptx` (16:9 deck: join slide, then per question the join strip with QR, the options, and a "Show live results" hyperlink to `/present/{key}?q=N`, plus speaker notes) and `qr_png`. |
+| `backend/requirements.txt` | `segno==1.6.6`. |
+| `backend/app/api/endpoints/polls.py` (follow-up) | `GET /polls/{id}` also gives a poll its join code and presenter key if it has none, because the Live Polls workspace opens a poll directly. |
+| `backend/app/services/poll_pptx.py` (follow-up) | Slide colours changed to brand green. |

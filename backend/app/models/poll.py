@@ -26,6 +26,14 @@ class Poll(Base):
     require_name = Column(Boolean, default=False, nullable=False)
     token = Column(String(64), unique=True, nullable=False, index=True)
     status = Column(Enum(PollStatus), default=PollStatus.draft, nullable=False, index=True)
+    # Live presentation (Slido-style). join_code: the 6-digit code the audience types
+    # at /join. present_token: secret key for the presenter screen / PowerPoint slides
+    # (separate from `token`, which every voter has). live_question: index of the
+    # question the presenter has activated — NULL means no live session, so the
+    # audience page shows the whole poll as a normal form.
+    join_code = Column(String(10), unique=True, nullable=True, index=True)
+    present_token = Column(String(64), unique=True, nullable=True, index=True)
+    live_question = Column(Integer, nullable=True)
     created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
     updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow, nullable=False)
 
