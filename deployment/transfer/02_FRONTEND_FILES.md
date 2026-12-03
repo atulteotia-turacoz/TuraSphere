@@ -168,3 +168,5 @@ Replaces the "Copy Mac install command" approach from the entry above.
 | `frontend/src/services/api.js` | `macAddinInstallerUrl`, `windowsAddinInstallerUrl`, `addinLogin`, `addinPolls`, `getAddinToken`, `clearAddinToken` (localStorage `tq_addin_token`). The earlier `/office/` exception in the 401 handler is reverted (not needed). |
 
 New tooling: `deployment/office-addin/build_mac_installer.sh`, which builds the `.pkg` above with `pkgbuild`/`productbuild`.
+
+**Fix (2026-12-03):** `frontend/src/pages/OfficePollAddin.js`: office.js is now loaded only once per page (`loadOffice` keeps a single promise). React development mode runs effects twice, and the second copy crashed inside PowerPoint with "Cannot redefine property: context". The add-in showed a red "Uncaught runtime errors" screen in Windows PowerPoint.

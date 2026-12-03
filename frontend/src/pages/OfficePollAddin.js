@@ -13,9 +13,16 @@ const OFFICE_JS = 'https://appsforoffice.microsoft.com/lib/1/hosted/office.js';
 const KEY_SETTING = 'tqPresentKey';
 const Q_SETTING = 'tqQuestion';
 
+// Load office.js exactly once per page. React runs effects twice in development, and a
+// second copy of office.js crashes ("Cannot redefine property: context").
+let officePromise = null;
 function loadOffice() {
-  return new Promise((resolve) => {
-    if (window.Office) { window.Office.onReady(resolve); return; }
+  if (officePromise) return officePromise;
+  officePromise = new Promise((resolve) => {
+    const done = () => {
+      try { window.Office.onReady(resolve); } catch { resolve(null); }
+    };
+    if (window.Office) { done(); return; }
     // office.js blanks history.pushState/replaceState, which React Router needs.
     const { pushState, replaceState } = window.history;
     const s = document.createElement('script');
@@ -23,11 +30,12 @@ function loadOffice() {
     s.onload = () => {
       window.history.pushState = window.history.pushState || pushState;
       window.history.replaceState = window.history.replaceState || replaceState;
-      window.Office.onReady(resolve);
+      done();
     };
     s.onerror = () => resolve(null);
     document.head.appendChild(s);
   });
+  return officePromise;
 }
 
 const settingsApi = () => window.Office?.context?.document?.settings || null;
