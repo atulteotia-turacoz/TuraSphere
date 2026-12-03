@@ -4,6 +4,7 @@ import {
   Search, Plus, Play, ChevronLeft, ChevronRight, Radio, Clock, Users, BarChart3, Loader, ListChecks,
 } from 'lucide-react';
 import { listPolls } from '../services/api';
+import AddinInstallButton from '../components/polls/AddinInstallButton';
 
 const PAGE_SIZE = 10;
 
@@ -74,7 +75,10 @@ export default function LivePollsPage() {
           <h1 style={{ fontSize: '1.5rem', fontWeight: 700, margin: 0 }}>Live Polls</h1>
           <p style={{ color: 'var(--color-text-secondary)', margin: '4px 0 0' }}>Run your polls live on screen and in PowerPoint. The audience joins with a code.</p>
         </div>
-        <button className="btn btn-primary" onClick={() => navigate('/polling')}><Plus size={16} /> Create poll</button>
+        <div style={{ display: 'flex', gap: 10, alignItems: 'flex-start', flexWrap: 'wrap' }}>
+          <AddinInstallButton />
+          <button className="btn btn-primary" onClick={() => navigate('/polling')}><Plus size={16} /> Create poll</button>
+        </div>
       </div>
 
       {/* Tabs with counts */}

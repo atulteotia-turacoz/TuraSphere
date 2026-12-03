@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { useParams, useNavigate, Link } from 'react-router-dom';
+import AddinInstallButton from '../components/polls/AddinInstallButton';
 import {
   ArrowLeft, Play, Download, Copy, CheckCircle, Radio, Square, Eye, EyeOff, Lock, Unlock,
   ListChecks, MessageSquare, Users, Loader, AlertCircle, Edit3, Monitor, Presentation, Puzzle, QrCode,
@@ -312,14 +313,17 @@ export default function LivePollWorkspace() {
 
         <ShareCard icon={Puzzle} title="Live results inside a slide">
           <Steps items={[
-            'Download the add-in file (one time only).',
-            <>PowerPoint → <strong>Insert → Add-ins → My Add-ins → Upload My Add-in</strong>.</>,
-            <>Insert <strong>TuraQuant Live Poll</strong> on a slide and paste the presenter link.</>,
+            <>Install the PowerPoint add-in <strong>once</strong> on this computer, then quit and reopen PowerPoint.</>,
+            <>PowerPoint → <strong>Insert → Add-ins → My Add-ins</strong> → <strong>TuraQuant Live Poll</strong>.</>,
+            <>Sign in once, pick this poll. Results show on the slide and the question goes live by itself in the slideshow.</>,
           ]} />
           <div className="lp-card-actions">
-            <a className="btn btn-sm btn-outline" href={officeAddinManifestUrl()} download><Download size={13} /> Download add-in file</a>
-            <CopyButton text={presentUrl} label="Copy presenter link" />
+            <AddinInstallButton className="btn btn-sm btn-outline" />
           </div>
+          <p style={{ fontSize: '0.78rem', color: 'var(--color-text-light)', margin: '10px 0 0' }}>
+            For the whole team at once: your Microsoft 365 admin can upload the{' '}
+            <a href={officeAddinManifestUrl()} download>add-in file</a> in <em>Admin center → Settings → Integrated apps</em>.
+          </p>
         </ShareCard>
       </div>
 

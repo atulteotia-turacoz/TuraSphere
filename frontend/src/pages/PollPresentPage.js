@@ -111,7 +111,7 @@ const ctrlBtn = (active) => ({
  * initialQuestion activate this question once on load (the deck's ?q=N links).
  * embed          compact chrome for a slide frame.
  */
-export function LivePollView({ presentKey, fixedQuestion = null, initialQuestion = null, embed = false }) {
+export function LivePollView({ presentKey, fixedQuestion = null, initialQuestion = null, embed = false, autoActivate = false }) {
   const [state, setState] = useState(null);
   const [error, setError] = useState('');
   const [view, setView] = useState(fixedQuestion);
@@ -152,6 +152,22 @@ export function LivePollView({ presentKey, fixedQuestion = null, initialQuestion
     const t = setInterval(load, REFRESH_MS);
     return () => clearInterval(t);
   }, [load, control, initialQuestion]);
+
+  // PowerPoint slideshow (like Slido): when this slide is on screen, make its question
+  // live by itself, so phones switch to it and the results fill in on the slide.
+  useEffect(() => {
+    if (!autoActivate || fixedQuestion === null || fixedQuestion === undefined) return undefined;
+    let done = false;
+    const fire = () => {
+      if (done || document.visibilityState === 'hidden') return;
+      done = true;
+      control({ question: fixedQuestion });
+    };
+    const t = setTimeout(fire, 400);
+    const onVis = () => { if (document.visibilityState === 'visible') { done = false; fire(); } };
+    document.addEventListener('visibilitychange', onVis);
+    return () => { clearTimeout(t); document.removeEventListener('visibilitychange', onVis); };
+  }, [autoActivate, fixedQuestion, control]);
 
   // Not pinned to a question: follow whichever one is live.
   useEffect(() => {

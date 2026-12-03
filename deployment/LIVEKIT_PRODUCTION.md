@@ -383,11 +383,11 @@ EGRESS_TEMPLATE_BASE_URL=http://172.17.0.1:8000/egress-template/egress_template.
 will refuse the connection outright, and the browser console shows a mixed-content
 error rather than anything LiveKit-shaped.
 
-⚠️ **`turaquant-backend.service` currently starts uvicorn with `--host 127.0.0.1`**,
+⚠️ **`turasphere.service` currently starts uvicorn with `--host 127.0.0.1`**,
 which the egress container cannot reach — `172.17.0.1:8000` will refuse the
 connection and recordings will quietly use the stock layout. Change the unit to
 `--host 0.0.0.0` (and `systemctl daemon-reload && systemctl restart
-turaquant-backend`). Port 8000 stays private: nginx proxies it locally and ufw
+turasphere.service`). Port 8000 stays private: nginx proxies it locally and ufw
 never opens it, so binding all interfaces exposes it to docker containers only.
 
 ---
@@ -399,7 +399,7 @@ cd /var/www/turaquant           # wherever docker-compose.yml lives on the serve
 docker compose up -d
 docker compose ps               # livekit, egress, redis all Up
 
-sudo systemctl restart turaquant-backend
+sudo systemctl restart turasphere.service
 ```
 
 ## 8. Verify, in order

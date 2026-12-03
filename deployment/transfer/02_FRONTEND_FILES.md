@@ -142,3 +142,29 @@ The inline Present panel on `/polling` was hard to follow, so it is replaced by 
 |---|---|
 | `frontend/src/pages/LivePollWorkspace.js` | The screen preview grows with its content instead of clipping at 16:9, so every option shows. Long question titles get a smaller font (`titleSize`). Every "Share & present" card ends in the same stack of full-width buttons (`.lp-card-actions`); the PowerPoint card gains "Open presenter screen". The join card's QR and code text are resized. |
 | `frontend/src/pages/PollPresentPage.js` | Questions over 55 or 100 characters get a smaller title on the presenter screen. |
+
+## PowerPoint add-in — sign in, pick a poll, auto-live in the slideshow (2026-12-03)
+
+Makes the in-slide add-in work like Slido's. No backend or database change.
+
+| File | Change |
+|---|---|
+| `frontend/src/pages/OfficePollAddin.js` | Setup is now: **sign in** with your TuraQuant email and password, **pick a poll** from your list (search by name or `#code`), pick a question, then **Insert on this slide**. "Or paste a presenter link" stays as a fallback, and there is a "Sign out" link. In the slideshow (read view) it passes `autoActivate`. |
+| `frontend/src/pages/PollPresentPage.js` | `LivePollView` takes a new `autoActivate` prop. When the slide shows in the slideshow, that slide's question goes live by itself (phones switch to it and results fill in on the slide). It fires again if the slide is shown again. |
+| `frontend/src/pages/LivePollWorkspace.js` | The "Live results inside a slide" card has new steps. A **Copy Mac install command** button gives a one-line Terminal command (curl the manifest into PowerPoint's `wef` folder). There is also a note on installing for the whole team once through the Microsoft 365 admin center (Integrated apps → Upload custom apps). |
+| `frontend/src/services/api.js` | The 401 auto-logout no longer redirects pages under `/office/` to `/login`, because the add-in shows its own sign-in. |
+
+## PowerPoint add-in — install once per device, sign in once (2026-12-03, follow-up)
+
+Replaces the "Copy Mac install command" approach from the entry above.
+
+| File | Change |
+|---|---|
+| `frontend/src/components/polls/AddinInstallButton.js` | **New.** Detects the device and offers the matching installer: "Install PowerPoint add-in (Mac)" gives the `.pkg`, "(Windows)" gives the setup file. A small link offers the other OS. On phones and tablets it says to use a Mac or PC. |
+| `frontend/public/downloads/TuraQuant-PowerPoint-AddIn.pkg` | **New binary.** Mac installer for `https://turasphere.com`. Its postinstall writes the manifest into the signed-in user's `~/Library/Containers/com.microsoft.Powerpoint/Data/Documents/wef/` and removes old `turaquant-live-poll-manifest*.xml` copies. Rebuild with `deployment/office-addin/build_mac_installer.sh` (on a Mac) if the domain changes. It is **unsigned**: on first open, macOS needs System Settings → Privacy & Security → *Open Anyway*. |
+| `frontend/src/pages/LivePollsPage.js` | The install button sits next to "Create poll", so it is installed once and isn't tied to any poll. |
+| `frontend/src/pages/LivePollWorkspace.js` | The "Live results inside a slide" card uses the install button. The Mac Terminal command is removed. The admin-center note links the add-in file. |
+| `frontend/src/pages/OfficePollAddin.js` | Sign-in uses the add-in's own login (`addinLogin` / `addinPolls`) and stays signed in on that device for a year. It shows "Signed in as …". |
+| `frontend/src/services/api.js` | `macAddinInstallerUrl`, `windowsAddinInstallerUrl`, `addinLogin`, `addinPolls`, `getAddinToken`, `clearAddinToken` (localStorage `tq_addin_token`). The earlier `/office/` exception in the 401 handler is reverted (not needed). |
+
+New tooling: `deployment/office-addin/build_mac_installer.sh`, which builds the `.pkg` above with `pkgbuild`/`productbuild`.

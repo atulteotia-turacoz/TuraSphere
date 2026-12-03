@@ -51,7 +51,7 @@ mkdir -p /var/www/turaquant/uploads/meetings/livekit
 # 3. /var/www/turaquant/backend/.env:
 #      EGRESS_HOST_DIR=/var/www/turaquant/uploads/meetings/livekit
 docker compose up -d egress            # recreates egress on the new folder
-sudo systemctl restart turaquant-backend
+sudo systemctl restart turasphere.service
 bash infra/egress-diag.sh              # section 2b: WRITABLE, host and container inodes match
 ```
 Older recordings in `backend/uploads/meetings/livekit` still play, because the API checks that folder as well.
@@ -156,7 +156,7 @@ faster-whisper 1.0.x calls `av.open(..., metadata_errors="ignore")`, and PyAV 14
 |---|---|
 | `backend/requirements.txt` | `faster-whisper>=1.0.0` → `faster-whisper>=1.1.1`. |
 
-**Live server steps:** `cd /home/turaquant/app/backend && source venv/bin/activate && pip install -U "faster-whisper>=1.1.1"`, then restart the API.
+**Live server steps:** `cd /home/turaquant/app/backend && source myenv/bin/activate && pip install -U "faster-whisper>=1.1.1"`, then restart the API.
 
 ## Meeting document upload froze the whole API (Cloudflare "invalid or incomplete response") (2026-10-23)
 
@@ -244,3 +244,11 @@ Polls can now be run live. The presenter activates one question at a time and ev
 | `backend/requirements.txt` | `segno==1.6.6`. |
 | `backend/app/api/endpoints/polls.py` (follow-up) | `GET /polls/{id}` also gives a poll its join code and presenter key if it has none, because the Live Polls workspace opens a poll directly. |
 | `backend/app/services/poll_pptx.py` (follow-up) | Slide colours changed to brand green. |
+
+## PowerPoint add-in — Windows installer + one-time add-in sign-in (2026-12-03)
+
+No database change and no new package. Restart: `sudo systemctl restart turasphere.service`.
+
+| File | Change |
+|---|---|
+| `backend/app/api/endpoints/polls.py` | The manifest XML moved into `office_addin_manifest_xml(base)`; `SupportUrl` is now `/live-polls`. **New** `GET /public/office-addin/install-windows.cmd?origin=` serves a Windows setup file. It downloads the manifest to `%LOCALAPPDATA%\TuraQuant\` and registers it under `HKCU\Software\Microsoft\Office\16.0\WEF\Developer` (per user, no admin rights). **New** `POST /public/office-addin/login` (email/password) returns a 365-day token with `typ=poll_addin`, bound to the password hash, so changing the password signs the add-in out. `get_current_user` rejects it, so it can't be used as a normal login. **New** `GET /public/office-addin/polls` (Bearer add-in token) lists the user's polls that have questions: title, `join_code`, `present_token`, status, `live_question`, question titles. |

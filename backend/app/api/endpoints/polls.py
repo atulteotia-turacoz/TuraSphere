@@ -2,7 +2,8 @@ import json
 import re
 import secrets
 import uuid
-from fastapi import APIRouter, Depends, HTTPException, Query
+from datetime import timedelta
+from fastapi import APIRouter, Depends, HTTPException, Query, Header
 from fastapi.responses import Response
 from sqlalchemy.orm import Session
 from typing import Optional, List, Any
@@ -10,7 +11,7 @@ from pydantic import BaseModel
 
 from app.core.config import settings
 from app.core.database import get_db
-from app.core.security import get_current_user, get_super_admin
+from app.core.security import get_current_user, get_super_admin, verify_password, create_access_token, decode_token
 from app.models.user import User
 from app.models.poll import Poll, PollVote, PollStatus
 
@@ -528,12 +529,10 @@ def present_control(key: str, data: PresentControl, db: Session = Depends(get_db
 OFFICE_ADDIN_ID = "6b1d3f0e-7c2a-4e8b-9a51-2f4c8d7e3b10"
 
 
-@router.get("/public/office-addin/manifest.xml")
-def office_addin_manifest(origin: Optional[str] = Query(None)):
-    """PowerPoint content add-in: puts the live results inside a slide (like Slido for
-    PowerPoint). Office only loads add-ins over HTTPS, so use the live domain."""
-    base = _public_base(origin)
-    xml = f"""<?xml version="1.0" encoding="UTF-8"?>
+def office_addin_manifest_xml(base: str) -> str:
+    """PowerPoint content add-in manifest for a given public base URL (must be HTTPS
+    for Office to load it). Also embedded in the Mac installer package."""
+    return f"""<?xml version="1.0" encoding="UTF-8"?>
 <OfficeApp xmlns="http://schemas.microsoft.com/office/appforoffice/1.1"
            xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
            xsi:type="ContentApp">
@@ -545,7 +544,7 @@ def office_addin_manifest(origin: Optional[str] = Query(None)):
   <Description DefaultValue="Show a TuraQuant poll with live results inside a slide."/>
   <IconUrl DefaultValue="{base}/logo192.png"/>
   <HighResolutionIconUrl DefaultValue="{base}/logo512.png"/>
-  <SupportUrl DefaultValue="{base}/polling"/>
+  <SupportUrl DefaultValue="{base}/live-polls"/>
   <AppDomains>
     <AppDomain>{base}</AppDomain>
   </AppDomains>
@@ -561,5 +560,100 @@ def office_addin_manifest(origin: Optional[str] = Query(None)):
   <AllowSnapshot>true</AllowSnapshot>
 </OfficeApp>
 """
-    return Response(content=xml, media_type="application/xml",
+
+
+@router.get("/public/office-addin/manifest.xml")
+def office_addin_manifest(origin: Optional[str] = Query(None)):
+    """PowerPoint content add-in: puts the live results inside a slide (like Slido for
+    PowerPoint). Office only loads add-ins over HTTPS, so use the live domain."""
+    return Response(content=office_addin_manifest_xml(_public_base(origin)), media_type="application/xml",
                     headers={"Content-Disposition": 'attachment; filename="turaquant-live-poll-manifest.xml"'})
+
+
+@router.get("/public/office-addin/install-windows.cmd")
+def office_addin_windows_installer(origin: Optional[str] = Query(None)):
+    """One-click Windows installer: saves the manifest under %LOCALAPPDATA% and registers
+    it for Office (the same per-user key Microsoft's own sideload tooling uses), so the
+    add-in shows in PowerPoint → Insert → My Add-ins. No admin rights needed."""
+    base = _public_base(origin)
+    url = f"{base}/api/v1/public/office-addin/manifest.xml?origin={base}"
+    script = "\r\n".join([
+        "@echo off",
+        "title TuraQuant Live Poll - PowerPoint add-in installer",
+        "echo Installing the TuraQuant Live Poll add-in for PowerPoint...",
+        'set "TQDIR=%LOCALAPPDATA%\\TuraQuant"',
+        'set "TQFILE=%TQDIR%\\turaquant-live-poll.xml"',
+        'if not exist "%TQDIR%" mkdir "%TQDIR%"',
+        f'powershell -NoProfile -ExecutionPolicy Bypass -Command "[Net.ServicePointManager]::SecurityProtocol=[Net.SecurityProtocolType]::Tls12; Invoke-WebRequest -UseBasicParsing -Uri \'{url}\' -OutFile $env:TQFILE"',
+        'if not exist "%TQFILE%" (',
+        "  echo.",
+        "  echo Could not download the add-in. Check your internet connection and try again.",
+        "  pause",
+        "  exit /b 1",
+        ")",
+        'reg add "HKCU\\Software\\Microsoft\\Office\\16.0\\WEF\\Developer" /v "%TQFILE%" /t REG_SZ /d "%TQFILE%" /f >nul',
+        "echo.",
+        "echo Done! Close PowerPoint completely and open it again.",
+        "echo Then: Insert ^> Add-ins ^> My Add-ins ^> TuraQuant Live Poll.",
+        "echo.",
+        "pause",
+        "",
+    ])
+    return Response(content=script, media_type="application/octet-stream",
+                    headers={"Content-Disposition": 'attachment; filename="TuraQuant-PowerPoint-AddIn-Setup.cmd"'})
+
+
+# ── Add-in sign-in: once per device. A long-lived token that can ONLY list the
+# user's polls for the add-in (get_current_user rejects any token with `typ`). It
+# is bound to the password hash, so changing the password signs the add-in out.
+ADDIN_TOKEN_DAYS = 365
+
+
+class AddinLogin(BaseModel):
+    email: str
+    password: str
+
+
+def _pw_tag(user: User) -> str:
+    return (user.hashed_password or "")[-12:]
+
+
+@router.post("/public/office-addin/login")
+def office_addin_login(data: AddinLogin, db: Session = Depends(get_db)):
+    user = db.query(User).filter(User.email == data.email.strip()).first()
+    if not user or not verify_password(data.password, user.hashed_password):
+        raise HTTPException(status_code=401, detail="Wrong email or password")
+    if not user.is_active:
+        raise HTTPException(status_code=403, detail="Account is deactivated")
+    token = create_access_token({"sub": str(user.id), "typ": "poll_addin", "pw": _pw_tag(user)},
+                                expires_delta=timedelta(days=ADDIN_TOKEN_DAYS))
+    return {"token": token, "name": user.full_name or user.email}
+
+
+@router.get("/public/office-addin/polls")
+def office_addin_polls(authorization: Optional[str] = Header(None), db: Session = Depends(get_db)):
+    raw = (authorization or "").removeprefix("Bearer ").strip()
+    try:
+        payload = decode_token(raw) if raw else {}
+    except HTTPException:
+        payload = {}
+    if payload.get("typ") != "poll_addin":
+        raise HTTPException(status_code=401, detail="Please sign in again")
+    user = db.query(User).filter(User.id == int(payload.get("sub") or 0)).first()
+    if not user or not user.is_active or payload.get("pw") != _pw_tag(user):
+        raise HTTPException(status_code=401, detail="Please sign in again")
+    polls = db.query(Poll).filter(Poll.user_id == user.id).order_by(Poll.created_at.desc()).all()
+    if any([_ensure_live_keys(p, db) for p in polls]):
+        db.commit()
+    out = []
+    for p in polls:
+        qs = _get_questions(p) or []
+        if not qs:
+            continue
+        out.append({
+            "id": p.id, "title": p.title, "join_code": p.join_code, "present_token": p.present_token,
+            "status": p.status.value if hasattr(p.status, "value") else p.status,
+            "live_question": p.live_question,
+            "questions": [{"title": (q or {}).get("title"), "type": (q or {}).get("type")} for q in qs],
+        })
+    return {"name": user.full_name or user.email, "polls": out}
