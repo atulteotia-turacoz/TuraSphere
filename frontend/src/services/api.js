@@ -743,3 +743,40 @@ export const findPendingContacts = (ids, useSearch = true) =>
 export const enrichPendingKOL = (id) => api.post(`/kol-directory/pending/${id}/enrich`);
 
 export default api;
+
+// ─── Dr Communications (Assessments → Dr Communications tab) ───────────────
+export const listDrContacts = () => api.get('/dr-comms/contacts');
+export const createDrContact = (data) => api.post('/dr-comms/contacts', data);
+export const updateDrContact = (id, data) => api.put(`/dr-comms/contacts/${id}`, data);
+export const deleteDrContact = (id) => api.delete(`/dr-comms/contacts/${id}`);
+export const importDrContacts = (file) => {
+  const fd = new FormData();
+  fd.append('file', file);
+  return api.post('/dr-comms/import', fd);
+};
+export const listDrCommunications = (id) => api.get(`/dr-comms/contacts/${id}/communications`);
+export const logDrCommunication = (id, data) => api.post(`/dr-comms/contacts/${id}/communications`, data);
+export const deleteDrCommunication = (commId) => api.delete(`/dr-comms/communications/${commId}`);
+export const listDrTemplates = () => api.get('/dr-comms/templates');
+export const createDrTemplate = (data) => api.post('/dr-comms/templates', data);
+export const updateDrTemplate = (id, data) => api.put(`/dr-comms/templates/${id}`, data);
+export const deleteDrTemplate = (id) => api.delete(`/dr-comms/templates/${id}`);
+// Links inside the email (images, unsubscribe) point at the API's public address.
+const drLinks = () => ({ origin: window.location.origin, api_base: new URL(API_BASE, window.location.origin).href });
+export const previewDrEmail = (data) => api.post('/dr-comms/preview', { ...data, ...drLinks() });
+export const sendDrEmail = (data) => api.post('/dr-comms/send', { ...data, ...drLinks() });
+export const uploadDrAttachment = (file) => {
+  const fd = new FormData();
+  fd.append('file', file);
+  return api.post('/dr-comms/attachments', fd);
+};
+export const drFileUrl = (path) => `${API_BASE}${path}`;
+export const listDrEmailTypes = () => api.get('/dr-comms/email-types');
+export const listDrFailedEmails = () => api.get('/dr-comms/failed');
+export const resendDrEmails = (data) => api.post('/dr-comms/resend', data);
+export const listDrEmailLog = () => api.get('/dr-comms/email-log');
+export const getDrCommunication = (id) => api.get(`/dr-comms/communications/${id}`);
+// tz_offset: the export shows times in the user's own time zone (stored in UTC).
+const tzOffset = () => -new Date().getTimezoneOffset();
+export const exportDrContacts = (data) => api.post('/dr-comms/export', { ...data, tz_offset: tzOffset() }, { responseType: 'blob' });
+export const exportDrEmailLog = (data) => api.post('/dr-comms/email-log/export', { ...data, tz_offset: tzOffset() }, { responseType: 'blob' });

@@ -5,10 +5,11 @@ import {
   LinkIcon, Trash2, ToggleLeft, ToggleRight, CheckCircle,
   Loader, ExternalLink, FileText, Brain, AlertCircle, XCircle,
   User, Building2, Star, ArrowRight, Calendar, Link2, X, Download, UserSearch,
-  MapPin, Clock,
+  MapPin, Clock, Mail,
 } from 'lucide-react';
 import Pagination from '../components/Pagination';
 import FindKOLsTab from './FindKOLsTab';
+import DrCommunicationsTab from './DrCommunicationsTab';
 import {
   listHCPs, listAssessments, createFormLink, listFormLinks,
   deleteFormLink, toggleFormLink, listFormSubmissions, deleteFormSubmission,
@@ -1065,7 +1066,7 @@ function FormLinksTab({ onCountChange }) {
 }
 
 // ─── Main Page ───────────────────────────────────────────
-const TAB_KEYS = ['assessments', 'find-kols', 'form-links'];
+const TAB_KEYS = ['assessments', 'find-kols', 'form-links', 'dr-comms'];
 
 export default function AssessmentsListPage() {
   const navigate = useNavigate();
@@ -1149,6 +1150,7 @@ export default function AssessmentsListPage() {
           { key: 'assessments', label: 'Assessments', icon: ClipboardCheck, badge: 0 },
           ...(showFindKOLs ? [{ key: 'find-kols', label: 'Find KOLs', icon: UserSearch, badge: 0 }] : []),
           ...(showFormLink ? [{ key: 'form-links', label: 'Form Link', icon: LinkIcon, badge: pendingCount }] : []),
+          { key: 'dr-comms', label: 'Dr Communications', icon: Mail, badge: 0 },
         ].map(tab => {
           const Icon = tab.icon;
           const isActive = activeTab === tab.key;
@@ -1180,6 +1182,7 @@ export default function AssessmentsListPage() {
       {activeTab === 'assessments' && <AssessmentsTab />}
       {activeTab === 'find-kols' && showFindKOLs && <FindKOLsTab />}
       {activeTab === 'form-links' && <FormLinksTab onCountChange={refreshPendingCount} />}
+      {activeTab === 'dr-comms' && <DrCommunicationsTab />}
     </div>
   );
 }

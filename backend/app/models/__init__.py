@@ -32,6 +32,7 @@ from app.models.meeting_engagement import MeetingSurvey, MeetingPoll, SurveyPhas
 # Referenced by MeetingPoll.poll via the string "Poll", so the registry is
 # incomplete without this import.
 from app.models.poll import Poll, PollVote
+from app.models.dr_communication import DrContact, DrEmailTemplate, DrCommunication, DrAttachment
 from app.models.meeting_chat import MeetingChatMessage
 from app.models.meeting_session_comment import MeetingSessionComment
 from app.models.meeting_document_view import MeetingDocumentView, ViewSource

@@ -3,6 +3,7 @@ from app.api.endpoints import kol_tiers
 from app.api.endpoints import (
     auth, hcp, assessment, admin, configuration, plans, subscription,
     assessment_parameters, master_data, form_links, surveys, polls, kol_directory,
+    dr_communications,
     twitter_config, kol_scrape, ctri, search_integrations,
     account_config, admin_config, board_sections,
     # MABM (Medical Advisory Board Meeting) module
@@ -29,6 +30,7 @@ api_router.include_router(master_data.router)
 api_router.include_router(form_links.router)
 api_router.include_router(surveys.router)
 api_router.include_router(polls.router)
+api_router.include_router(dr_communications.router)
 api_router.include_router(kol_directory.router)
 api_router.include_router(kol_scrape.router)
 api_router.include_router(twitter_config.router)

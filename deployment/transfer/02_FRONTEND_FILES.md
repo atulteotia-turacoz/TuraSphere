@@ -170,3 +170,59 @@ Replaces the "Copy Mac install command" approach from the entry above.
 New tooling: `deployment/office-addin/build_mac_installer.sh`, which builds the `.pkg` above with `pkgbuild`/`productbuild`.
 
 **Fix (2026-12-03):** `frontend/src/pages/OfficePollAddin.js`: office.js is now loaded only once per page (`loadOffice` keeps a single promise). React development mode runs effects twice, and the second copy crashed inside PowerPoint with "Cannot redefine property: context". The add-in showed a red "Uncaught runtime errors" screen in Windows PowerPoint.
+
+## Dr Communications tab on Assessments (2026-12-03)
+
+| File | Change |
+|---|---|
+| `frontend/src/pages/DrCommunicationsTab.js` | **New.** List of doctors with search, region filter, status chips with counts, checkboxes, and 20/50 per page. **Import** (.xlsx/.csv, shows what was read). **Add doctor** and edit or delete a doctor. **Email templates** (create, edit or delete an Email or Newsletter, with placeholder buttons). **Email all shown / Email selected** opens bulk compose: pick a template or write one, see how many will receive it and how many are skipped, preview, send. Clicking a doctor opens a side panel with details, a status dropdown, **Send email** (one-to-one), Mark unsubscribed, a "log a call / WhatsApp / note" form, and the full communication timeline (sent emails open in a sandboxed preview). |
+| `frontend/src/pages/AssessmentsListPage.js` | New tab **Dr Communications** (`?tab=dr-comms`). The other tabs are unchanged. |
+| `frontend/src/services/api.js` | `listDrContacts`, `createDrContact`, `updateDrContact`, `deleteDrContact`, `importDrContacts`, `listDrCommunications`, `logDrCommunication`, `deleteDrCommunication`, `listDrTemplates`, `createDrTemplate`, `updateDrTemplate`, `deleteDrTemplate`, `previewDrEmail`, `sendDrEmail`. |
+
+**Follow-up (2026-12-03): open-ended email types.** `DrCommunicationsTab.js` has a new `TypeSelect` in the template editor and the compose window. It lists the ready-made types and the ones you've used, plus **"+ Add new type…"** to name a new one. Template list and timeline show the type. `api.js` has `listDrEmailTypes`.
+
+**Follow-up (2026-12-03): resend failed emails.**
+- `DrCommunicationsTab.js`: a red banner "N emails failed to send · Review & retry" opens `FailedModal`. It lists each failed email with the doctor, subject, reason and time, has checkboxes, and offers **Resend selected** and **Resend all failed**.
+- The doctors table shows "N failed" under the email count.
+- In a doctor's timeline, the latest undelivered email has a **Resend** button.
+- `api.js` has `listDrFailedEmails` and `resendDrEmails`.
+
+**Follow-up (2026-12-03): attachments and pictures inside the email.**
+- `DrCommunicationsTab.js`:
+  - New `AttachmentsField`: "Attach files", multiple at once, shows each file with its size and an × to remove, plus the total size. It appears in the template editor and the compose window.
+  - New `InsertImageButton`: "Insert image" uploads a picture and puts `[[image:ID]]` at the cursor.
+  - Choosing a template brings its attachments along. The preview lists the attachments and shows the pictures.
+  - The template list shows the number of attachments, and the timeline shows the files sent with each email.
+- `api.js`:
+  - New `uploadDrAttachment` and `drFileUrl`.
+  - `previewDrEmail` and `sendDrEmail` also send `api_base`, the absolute API address.
+
+**Follow-up (2026-12-03): Email log.**
+- `DrCommunicationsTab.js`: new **Email log** button in the toolbar opens `EmailLogModal`.
+  - Filters All / Sent / Failed with counts, plus search by doctor, email or subject.
+  - A table with when, doctor, subject (with attachment count), type and status. Failed rows show the error.
+  - Each row has **view email** (full email, attachments and error) and **Resend** on failed rows.
+  - Clicking a doctor's name opens their panel. 25 per page.
+- `api.js`: new `listDrEmailLog` and `getDrCommunication`.
+
+**Follow-up (2026-12-03): import template.**
+- **New** `frontend/public/downloads/dr-communications-import-template.csv` has the columns Name, Speciality, Region, Email ID, Contact No., Status Call 1, Calling Status, WhatsApp Reply, Status, Email Status and Reply from Email, plus 2 example rows (example.com addresses).
+- `DrCommunicationsTab.js`: the Import window has "Download the template (CSV)" with a short note: only Name is required, replace the example rows, and which status words are understood.
+
+**Follow-up (2026-12-03): exports.**
+- `DrCommunicationsTab.js`: new **Export** button opens `ExportModal`.
+  - **Which doctors:** the current list (with the filter shown) or the selected doctors only.
+  - **Columns:** checkboxes for each, plus Select all and Clear. The choice is remembered in localStorage `tq_dr_export_columns`.
+  - **Format:** Excel or CSV.
+- The Email log window has **Export Excel (N)** and **CSV** buttons, which download the rows shown (current filter and search).
+- New helpers `saveBlob` and `blobError`.
+- `api.js`: new `exportDrContacts` and `exportDrEmailLog`. Both send `tz_offset`.
+
+**Follow-up (2026-12-03): name parts.**
+- `DrCommunicationsTab.js`:
+  - Add / Edit doctor has Title (Dr / Prof / Mr / Mrs / Ms suggestions, default Dr), First name *, Middle name and Last name.
+  - The list still shows the full name in one column.
+  - New placeholders `{{title}}` and `{{middle_name}}`.
+  - The Export window has Title / First / Middle / Last name columns.
+  - The Import note is updated.
+- `public/downloads/dr-communications-import-template.csv` now has Title, First Name, Middle Name and Last Name columns instead of Name.

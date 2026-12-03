@@ -477,6 +477,48 @@ def on_startup():
         except Exception as e:
             print(f"[polls.live migration] skipped: {e}")
 
+        # ── Dr Communications: open-ended email types + attachments + name parts ──
+        # Tables made before email types became free-form: widen the template type
+        # and record each sent email's type.
+        try:
+            insp = inspect(engine)
+            names = insp.get_table_names()
+            with engine.begin() as conn:
+                if "dr_email_templates" in names:
+                    kcol = next((c for c in insp.get_columns("dr_email_templates") if c["name"] == "kind"), None)
+                    if kcol is not None and getattr(kcol["type"], "length", 50) < 50:
+                        conn.execute(text("ALTER TABLE dr_email_templates MODIFY COLUMN kind VARCHAR(50) NOT NULL"))
+                if "dr_communications" in names:
+                    ccols = {c["name"] for c in insp.get_columns("dr_communications")}
+                    if "email_type" not in ccols:
+                        conn.execute(text("ALTER TABLE dr_communications ADD COLUMN email_type VARCHAR(50) NULL"))
+                    if "attachments" not in ccols:
+                        conn.execute(text("ALTER TABLE dr_communications ADD COLUMN attachments TEXT NULL"))
+                if "dr_email_templates" in names:
+                    if "attachments" not in {c["name"] for c in insp.get_columns("dr_email_templates")}:
+                        conn.execute(text("ALTER TABLE dr_email_templates ADD COLUMN attachments TEXT NULL"))
+            # Name parts: add the columns, then split every existing full name once.
+            if "dr_contacts" in names:
+                ncols = {c["name"] for c in inspect(engine).get_columns("dr_contacts")}
+                with engine.begin() as conn:
+                    for col, ddl in (("title", "VARCHAR(30)"), ("first_name", "VARCHAR(100)"),
+                                     ("middle_name", "VARCHAR(100)"), ("last_name", "VARCHAR(100)")):
+                        if col not in ncols:
+                            conn.execute(text(f"ALTER TABLE dr_contacts ADD COLUMN {col} {ddl} NULL"))
+                from app.models.dr_communication import split_name, join_name
+                with engine.begin() as conn:
+                    todo = conn.execute(text("SELECT id, name FROM dr_contacts WHERE first_name IS NULL")).fetchall()
+                    for row_id, full in todo:
+                        t, f, m, l = split_name(full)
+                        conn.execute(text("UPDATE dr_contacts SET title=:t, first_name=:f, middle_name=:m, last_name=:l, "
+                                          "name=:n WHERE id=:i"),
+                                     {"t": t, "f": f or full, "m": m, "l": l,
+                                      "n": join_name(t, f or full, m, l) or full, "i": row_id})
+                    if todo:
+                        print(f"[dr_contacts.name_parts] split {len(todo)} name(s)")
+        except Exception as e:
+            print(f"[dr_comms.email_types migration] skipped: {e}")
+
         # ── MABM: add public_token to meeting_documents (public share links) ──
         try:
             insp = inspect(engine)

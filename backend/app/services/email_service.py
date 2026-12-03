@@ -76,7 +76,8 @@ def _record(
     return log
 
 
-def _build_message(smtp: _SmtpSettings, to: str, subject: str, body_html: str) -> EmailMessage:
+def _build_message(smtp: _SmtpSettings, to: str, subject: str, body_html: str,
+                   attachments: Optional[list] = None) -> EmailMessage:
     msg = EmailMessage()
     msg["Subject"] = subject
     msg["From"] = f"{smtp.from_name} <{smtp.from_email}>"
@@ -85,6 +86,10 @@ def _build_message(smtp: _SmtpSettings, to: str, subject: str, body_html: str) -
     plain = body_html  # callers pass simple text/HTML; we send the same string both ways
     msg.set_content(plain)
     msg.add_alternative(body_html, subtype="html")
+    # attachments: [(filename, bytes, "maintype/subtype"), …]
+    for filename, data, mime in attachments or []:
+        maintype, _, subtype = (mime or "application/octet-stream").partition("/")
+        msg.add_attachment(data, maintype=maintype, subtype=subtype or "octet-stream", filename=filename)
     return msg
 
 
@@ -99,6 +104,7 @@ def send_email(
     manuscript_id: Optional[int] = None,
     board_id: Optional[int] = None,
     owner_user_id: Optional[int] = None,
+    attachments: Optional[list] = None,
 ) -> EmailLog:
     """Sends one email (using the owning account's SMTP, falling back to the global
     default then env settings) and writes an EmailLog row. Returns the log row."""
@@ -117,7 +123,7 @@ def send_email(
                        kind=kind, success=True,
                        error="(no SMTP host configured; logged to stdout)", **rec)
 
-    msg = _build_message(smtp, to, subject, body_html)
+    msg = _build_message(smtp, to, subject, body_html, attachments)
     try:
         with smtplib.SMTP(smtp.host, smtp.port, timeout=20) as s:
             if smtp.use_tls:

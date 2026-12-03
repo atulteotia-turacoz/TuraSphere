@@ -252,3 +252,95 @@ No database change and no new package. Restart: `sudo systemctl restart turasphe
 | File | Change |
 |---|---|
 | `backend/app/api/endpoints/polls.py` | The manifest XML moved into `office_addin_manifest_xml(base)`; `SupportUrl` is now `/live-polls`. **New** `GET /public/office-addin/install-windows.cmd?origin=` serves a Windows setup file. It downloads the manifest to `%LOCALAPPDATA%\TuraQuant\` and registers it under `HKCU\Software\Microsoft\Office\16.0\WEF\Developer` (per user, no admin rights). **New** `POST /public/office-addin/login` (email/password) returns a 365-day token with `typ=poll_addin`, bound to the password hash, so changing the password signs the add-in out. `get_current_user` rejects it, so it can't be used as a normal login. **New** `GET /public/office-addin/polls` (Bearer add-in token) lists the user's polls that have questions: title, `join_code`, `present_token`, status, `live_question`, question titles. |
+
+## Dr Communications: doctor outreach list, templates, bulk + individual email, full log (2026-12-03)
+
+New tables are created automatically on start (see `04_DATABASE_QUERIES.sql`). No new package: `openpyxl` is already in requirements. Restart: `sudo systemctl restart turasphere.service`.
+
+| File | Change |
+|---|---|
+| `backend/app/models/dr_communication.py` | **New.** `DrContact`, `DrEmailTemplate`, `DrCommunication`. Each user sees only their own doctors (`owner_user_id`). |
+| `backend/app/models/__init__.py` | Imports the three models. |
+| `backend/app/api/endpoints/dr_communications.py` | **New.** Endpoints listed below. |
+| `backend/app/api/router.py` | Registers `dr_communications.router`. |
+
+**Endpoints:**
+- **Contacts:** `GET/POST /dr-comms/contacts`, `PUT/DELETE /dr-comms/contacts/{id}`. A status change or an unsubscribe toggle is written to the log.
+- **Import:** `POST /dr-comms/import` (.xlsx/.csv). Columns are matched by header, and the email column is found by its contents. Rows merge into an existing doctor only when the same email or phone **and** a similar name match. Doctors who share a clinic number stay separate. Doctors with no email or phone match on name. Re-importing the same file adds nothing. Call 1, follow-up call, WhatsApp reply, email sent / reply and the latest status become timeline entries. Status words map to interested / awaiting / not_interested / invalid / no_contact, including the sheet's typos.
+- **Log:** `GET/POST /dr-comms/contacts/{id}/communications` and `DELETE /dr-comms/communications/{id}`. Entries for sent emails can't be deleted.
+- **Templates:** `GET/POST/PUT/DELETE /dr-comms/templates`.
+- **Preview:** `POST /dr-comms/preview` renders the email for the first recipient. Placeholders are `{{name}} {{first_name}} {{last_name}} {{region}} {{speciality}}`. Plain text becomes paragraphs, and pasted HTML is kept as is.
+- **Send:** `POST /dr-comms/send` with `contact_ids`, `kind` = email/newsletter, `subject`, `body`, `template_id` and `origin`.
+  - One doctor: sent right away. A failure returns 502. A direct email still goes to an unsubscribed doctor.
+  - Many doctors: queued in a background task, one personal copy each. Doctors without email or who unsubscribed are skipped.
+  - Every send goes through `email_service` (the account's SMTP) and is logged on the doctor's timeline with the full rendered email and its delivery status.
+- **Unsubscribe:** `GET /public/dr-comms/unsubscribe/{token}` is the link added to newsletters. It marks the doctor unsubscribed and logs it.
+
+**Follow-up (2026-12-03): open-ended email types.**
+- `dr_communication.py`: `DrEmailTemplate.kind` is `VARCHAR(50)` (was 20) and holds any type name. New column `DrCommunication.email_type` records the type of each email sent.
+- `dr_communications.py`:
+  - Ready-made types are Email, Newsletter, Invitation, Follow-up, Reminder and Thank you, and any other name is accepted (`norm_kind`).
+  - New `GET /dr-comms/email-types` returns the ready-made types plus every type the user has used.
+  - The unsubscribe link no longer depends on the type: it is added to newsletters and to **every bulk send** (more than one doctor), never to a one-to-one email.
+  - Sent emails are logged with `channel='email'` and their `email_type`.
+- `main.py`: new startup migration "Dr Communications: open-ended email types". It widens `dr_email_templates.kind` and adds `dr_communications.email_type` where the tables already exist. It logs `[dr_comms.email_types migration] skipped` on error.
+
+**Follow-up (2026-12-03): resend failed emails, one or in bulk.** No schema change. `dr_communications.py`:
+- `_still_failed` finds failed emails that have no later successful send of the same email (same doctor and subject).
+- New `GET /dr-comms/failed` lists them with the doctor, email, error and `can_resend`.
+- New `POST /dr-comms/resend`:
+  - `{comm_ids:[…]}` or `{all_failed:true}`.
+  - One email is resent right away and returns 502 if it fails again. Several are resent in the background.
+  - The saved email goes to the doctor's **current** address, and the result is logged as a new timeline entry.
+  - Any failed entry of the same email resolves to its latest failure.
+- The contacts list now includes `failed_emails`, and timeline entries include `can_resend`.
+- A bulk send that crashes now also saves the rendered email, so it can be resent.
+
+**Follow-up (2026-12-03): attachments and pictures inside the email.**
+
+| File | Change |
+|---|---|
+| `backend/app/models/dr_communication.py` | **New** `DrAttachment`: filename, stored path, mime, size, public `token`. `DrEmailTemplate.attachments` holds a JSON list of attachment ids. `DrCommunication.attachments` holds a JSON list of `{id, name}` for the files sent. |
+| `backend/app/models/__init__.py` | Imports `DrAttachment`. |
+| `backend/app/services/email_service.py` | `send_email(..., attachments=None)` and `_build_message(..., attachments=None)` take an optional `[(filename, bytes, mime)]` list and attach the files. This is backward compatible: existing callers are unchanged. |
+| `backend/app/main.py` | The Dr Communications startup migration also adds `dr_communications.attachments TEXT` and `dr_email_templates.attachments TEXT` to existing tables. The new `dr_attachments` table is created by `create_all`. |
+| `backend/app/api/endpoints/dr_communications.py` | See below. |
+
+Changes in `dr_communications.py`:
+- **Upload:** new `POST /dr-comms/attachments` accepts PDF, PNG/JPG/GIF/WEBP, DOC/DOCX, XLS/XLSX/CSV and PPT/PPTX. Each file can be up to 10 MB. Files are stored under `UPLOAD_DIR/dr_comms/<user id>/`.
+- **Public link:** new `GET /public/dr-comms/files/{token}` serves the file through an unguessable link. Images and PDFs open inline; other files download. Pictures inside emails load from here.
+- **Templates:** they save `attachment_ids`.
+- **Send:** takes `attachment_ids`. All attachments together can be up to 20 MB, checked before anything is sent. Files are read once per bulk send.
+- **Pictures in the message:** `[[image:ID]]` in the message becomes an `<img>` from the public link.
+- **Resend:** re-attaches the same files.
+- **Link address:** new `api_base` field, sent by the page. The image and unsubscribe links are built from the API's address, because locally the API runs on a different port from the page.
+- **Plain-text mode:** `<img>` no longer switches a message into HTML mode, so paragraphs stay.
+
+Live: the nginx `client_max_body_size 20M` already allows 10 MB uploads. The uploads folder must be writable by the backend; it already is for CVs and documents.
+
+**Follow-up (2026-12-03): Email log.** No schema change. `dr_communications.py`:
+- New `GET /dr-comms/email-log` lists every email sent from Dr Communications, newest first. Each row has the doctor, email, subject, type, attachments, status (`sent` / `failed` / `failed_resent`), error and `can_resend`. The sheet's imported history is excluded.
+- New `GET /dr-comms/communications/{id}` returns one entry with its full email, used by the log's "view email".
+
+**Follow-up (2026-12-03): import template support.** `dr_communications.py` `_map_columns`: when fewer than half the rows have an email, the email column is found by its header ("Email ID", "Email address", "Email", …), which fits the new import template. The original calling sheet still maps the same way.
+
+**Follow-up (2026-12-03): exports.** No schema change. `dr_communications.py`:
+- New `POST /dr-comms/export` takes `{contact_ids, columns, format: xlsx|csv, tz_offset}`.
+  - The page sends the doctors on screen (current filter) or only the selected ones.
+  - Available columns: name, speciality, region, email, phone, status, status remark, unsubscribed, emails sent, failed emails, log entries, last activity, source, added on, and the full communication log (one line per entry).
+  - The Excel file has a green bold header, frozen first row, a filter and set column widths.
+  - CSV is UTF-8 with BOM, so Excel opens it correctly.
+- New `POST /dr-comms/email-log/export` takes `{ids, format, tz_offset}`. Its columns are Sent at, Doctor, Email, Subject, Type, Status, Error and Attachments.
+- Times in both files are converted from UTC to the user's time zone (`tz_offset`, in minutes).
+
+**Follow-up (2026-12-03): name parts (Title / First / Middle / Last).** ⚠️ **Schema change.** The `main.py` startup migration adds the columns and splits existing names automatically.
+- `models/dr_communication.py`:
+  - `DrContact` gets new `title`, `first_name`, `middle_name` and `last_name` columns.
+  - New `split_name()` / `join_name()`. `name` is still the full name, kept in step with the parts.
+- `main.py`: adds the 4 columns, then splits every contact whose `first_name IS NULL`. It runs once and prints `[dr_contacts.name_parts] split N name(s)`.
+- `dr_communications.py`:
+  - Create and edit accept the parts (or a single `name`, which is split). First name is required.
+  - The contact response includes the parts.
+  - Import reads Title / First Name / Middle Name / Last Name columns (also Salutation, Surname, …). Without them, the Name column is split.
+  - New placeholders `{{title}}` and `{{middle_name}}`. An empty placeholder doesn't leave a double space.
+  - Export gets Title / First / Middle / Last name columns; the full-name column is now headed "Full name".

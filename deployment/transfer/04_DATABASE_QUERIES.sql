@@ -127,3 +127,30 @@ WHERE NOT EXISTS (SELECT 1 FROM kol_pending p WHERE p.user_id = @owner_id AND (
 -- ALTER TABLE polls ADD COLUMN present_token VARCHAR(64) NULL;
 -- CREATE UNIQUE INDEX ix_polls_present_token ON polls (present_token);
 -- ALTER TABLE polls ADD COLUMN live_question INT NULL;
+
+-- =====================================================================
+-- 2026-12-03 · Dr Communications (Assessments → Dr Communications tab)
+-- =====================================================================
+-- Three NEW tables, created automatically by Base.metadata.create_all when the
+-- backend starts. Nothing to run by hand; listed here for reference only.
+--   dr_contacts         — outreach doctors (name, speciality, region, email, phone,
+--                         status, status_note, source, unsubscribed, unsub_token)
+--   dr_email_templates  — email / newsletter templates (name, kind, subject, body)
+--   dr_communications   — per-doctor log: call / whatsapp / email / newsletter / note,
+--                         direction, subject, body, success, error, email_log_id
+-- Emails sent from the tab are ALSO written to email_logs (kind 'other') by email_service.
+-- Follow-up (2026-12-03): open-ended email types. Auto-applied at startup (app/main.py);
+-- only by hand if it logged "[dr_comms.email_types migration] skipped":
+-- ALTER TABLE dr_email_templates MODIFY COLUMN kind VARCHAR(50) NOT NULL;
+-- ALTER TABLE dr_communications ADD COLUMN email_type VARCHAR(50) NULL;
+-- Follow-up (2026-12-03): attachments. New table dr_attachments (create_all). Columns
+-- added at startup; only by hand if "[dr_comms.email_types migration] skipped":
+-- ALTER TABLE dr_communications ADD COLUMN attachments TEXT NULL;
+-- ALTER TABLE dr_email_templates ADD COLUMN attachments TEXT NULL;
+
+-- 2026-12-03 Dr Communications: name parts (also done automatically at backend startup,
+-- which then splits existing names; run by hand only if startup migrations are off)
+ALTER TABLE dr_contacts ADD COLUMN title VARCHAR(30) NULL;
+ALTER TABLE dr_contacts ADD COLUMN first_name VARCHAR(100) NULL;
+ALTER TABLE dr_contacts ADD COLUMN middle_name VARCHAR(100) NULL;
+ALTER TABLE dr_contacts ADD COLUMN last_name VARCHAR(100) NULL;
