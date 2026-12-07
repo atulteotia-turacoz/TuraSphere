@@ -314,15 +314,16 @@ export default function LivePollWorkspace() {
         <ShareCard icon={Puzzle} title="Live results inside a slide">
           <Steps items={[
             <>Install the PowerPoint add-in <strong>once</strong> on this computer, then quit and reopen PowerPoint.</>,
-            <>PowerPoint → <strong>Insert → Add-ins → My Add-ins</strong> → <strong>TuraQuant Live Poll</strong>.</>,
-            <>Sign in once, pick this poll. Results show on the slide and the question goes live by itself in the slideshow.</>,
+            <>PowerPoint → <strong>Home → TuraQuant Poll</strong> opens the side panel. Sign in once.</>,
+            <>Create a question or pick one from this poll, then <strong>Insert</strong>. Results show on the slide and the question goes live in the slideshow.</>,
           ]} />
           <div className="lp-card-actions">
             <AddinInstallButton className="btn btn-sm btn-outline" />
           </div>
           <p style={{ fontSize: '0.78rem', color: 'var(--color-text-light)', margin: '10px 0 0' }}>
             For the whole team at once: your Microsoft 365 admin can upload the{' '}
-            <a href={officeAddinManifestUrl()} download>add-in file</a> in <em>Admin center → Settings → Integrated apps</em>.
+            <a href={officeAddinManifestUrl()} download>slide add-in</a> and the{' '}
+            <a href={officeAddinManifestUrl().replace('/manifest.xml', '/taskpane-manifest.xml')} download>side panel add-in</a> files in <em>Admin center → Settings → Integrated apps</em>.
           </p>
         </ShareCard>
       </div>

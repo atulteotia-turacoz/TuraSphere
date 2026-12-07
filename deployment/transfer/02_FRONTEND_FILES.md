@@ -226,3 +226,34 @@ New tooling: `deployment/office-addin/build_mac_installer.sh`, which builds the 
   - The Export window has Title / First / Middle / Last name columns.
   - The Import note is updated.
 - `public/downloads/dr-communications-import-template.csv` now has Title, First Name, Middle Name and Last Name columns instead of Name.
+
+**Follow-up (2026-12-07): PowerPoint side panel (Slido-style) + Mac install fix.**
+- **New** `src/pages/OfficePollTaskpane.js` at route `/office/taskpane` (`App.js`). It is the right-side panel in PowerPoint:
+  - Sign in once.
+  - **Create poll** tab: multiple choice or open text, options, allow multiple answers, and save to a new poll or add to an existing one. **Create and insert slide** adds it.
+  - **My polls** tab: search your polls, expand one, then **Insert** a question, **Insert all**, add a **Follow-live slide**, or open the presenter screen.
+  - Slides are inserted after the current slide with `PowerPoint.insertSlidesFromBase64` (PowerPointApi 1.2). Older Office shows a message instead.
+- **New** `src/utils/officeLoader.js`: the single-load office.js loader, moved out of `OfficePollAddin.js` so both add-in pages share it.
+- `services/api.js`: new `addinCreatePoll`, `addinSlide` and `macAddinInstallCommand`.
+- `components/polls/AddinInstallButton.js`: on a Mac the main option is now **Copy Mac install command** (Terminal one-liner), because macOS Gatekeeper blocks the unsigned .pkg. The .pkg stays as a link ("right-click → Open"). Windows users get a "On a Mac?" expander.
+- `LivePollWorkspace.js`: the add-in steps now say Home → TuraQuant Poll. The admin-center note links both manifest files.
+- `public/downloads/TuraQuant-PowerPoint-AddIn.pkg` was rebuilt (v1.1). Its postinstall now runs the live `install-mac.sh`, so it installs both add-ins and never goes stale. `deployment/office-addin/build_mac_installer.sh` was updated to match.
+- **Local testing only (does not change the live build):**
+  - `package.json` has a new `npm run start:office` script that starts the dev server on **https://localhost:3000** with the cert from `~/.turaquant-dev-certs/` and `REACT_APP_API_URL=/api/v1`.
+  - `src/setupProxy.js` now proxies `/api` to `http://localhost:8000`, so the HTTPS page can reach the local backend. Normal `npm start` is unaffected because it still calls `http://localhost:8000` directly.
+- `OfficePollTaskpane.js` redesign (2026-12-07, from local testing):
+  - **Create poll** is now a button at the top of the poll list, not a tab. The form has an optional poll name, and **Add question** fills in the open poll.
+  - After **Create and insert slide**, the panel opens that poll's page.
+  - The poll page shows its status (Live / Draft / Closed), join code, response count and **Start / Stop voting**. Each question has live result bars (or the latest text answers), refreshed every 3 s from `/public/present/{key}`, plus **Insert slide** and **Make live / Stop**. **Insert all**, **Follow-live slide** and **Presenter** are also there.
+  - Inputs force `colorScheme: light`, so Mac dark mode no longer paints them black.
+- **Local dev change:** plain `npm start` now does what `start:office` did: it serves **https://localhost:3000** and proxies `/api` to `:8000`. The old plain-http dev server is `npm run start:http`, and `start:office` is removed. The production build (`npm run build`) is unaffected.
+
+**Follow-up (2026-12-07): Live Polls lists only live polls.** Polling and Live Polls stay separate menus, because Polling is also used in Advisory Boards.
+- `LivePollsPage.js`:
+  - It shows only polls with `is_live`.
+  - New **Add existing poll** button opens a window listing your Polling polls that aren't in Live Polls yet. **Add** marks the poll live and opens it.
+  - Each row has a new **✕** button (remove from Live Polls, with a confirm). It only clears `is_live`; the poll and its votes stay in Polling.
+  - **Create poll** now goes to `/polling?live=1`.
+- `PollingPage.js`: with `?live=1` the create form opens straight away, the new poll is created with `is_live: true`, and you go to its Live Polls page. Polling itself is otherwise unchanged.
+- `OfficePollAddin.js`: the "Change poll" pill and the setup form force light colours (`color`, `colorScheme: light`). In Mac dark mode the pill text turned white and the pill looked empty.
+- `OfficePollTaskpane.js`: after **Insert**, the panel moves PowerPoint to the new slide (`setSelectedSlides`, PowerPointApi 1.5, or `goToByIdAsync` on older Office). PowerPoint only starts an add-in when its slide is on screen, so before this the new slide stayed blank until you clicked it.

@@ -1,9 +1,9 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
-  Search, Plus, Play, ChevronLeft, ChevronRight, Radio, Clock, Users, BarChart3, Loader, ListChecks,
+  Search, Plus, Play, ChevronLeft, ChevronRight, Radio, Clock, Users, BarChart3, Loader, ListChecks, X, ListPlus,
 } from 'lucide-react';
-import { listPolls } from '../services/api';
+import { listPolls, updatePoll } from '../services/api';
 import AddinInstallButton from '../components/polls/AddinInstallButton';
 
 const PAGE_SIZE = 10;
@@ -48,15 +48,27 @@ const inTab = (p, tab) => {
 
 export default function LivePollsPage() {
   const navigate = useNavigate();
-  const [polls, setPolls] = useState([]);
+  // Only polls marked for live use (made here or in PowerPoint, or presented). Normal
+  // Polling polls, e.g. Advisory Board ones, can be added with "Add existing poll".
+  const [allPolls, setAllPolls] = useState([]);
+  const polls = useMemo(() => allPolls.filter(p => p.is_live), [allPolls]);
+  const [showAdd, setShowAdd] = useState(false);
   const [loading, setLoading] = useState(true);
   const [tab, setTab] = useState('all');
   const [search, setSearch] = useState('');
   const [page, setPage] = useState(1);
 
   useEffect(() => {
-    listPolls().then(r => setPolls(r.data || [])).catch(() => setPolls([])).finally(() => setLoading(false));
+    listPolls().then(r => setAllPolls(r.data || [])).catch(() => setAllPolls([])).finally(() => setLoading(false));
   }, []);
+
+  const setLive = async (p, isLive) => {
+    if (!isLive && !window.confirm(`Remove "${p.title}" from Live Polls? It stays in Polling with its votes.`)) return;
+    try {
+      await updatePoll(p.id, { is_live: isLive });
+      setAllPolls(ps => ps.map(x => (x.id === p.id ? { ...x, is_live: isLive } : x)));
+    } catch { window.alert('Could not update the poll.'); }
+  };
   useEffect(() => { setPage(1); }, [tab, search]);
 
   const counts = useMemo(() => Object.fromEntries(TABS.map(t => [t.key, polls.filter(p => inTab(p, t.key)).length])), [polls]);
@@ -77,7 +89,8 @@ export default function LivePollsPage() {
         </div>
         <div style={{ display: 'flex', gap: 10, alignItems: 'flex-start', flexWrap: 'wrap' }}>
           <AddinInstallButton />
-          <button className="btn btn-primary" onClick={() => navigate('/polling')}><Plus size={16} /> Create poll</button>
+          <button className="btn btn-outline" onClick={() => setShowAdd(true)} title="Run one of your Polling polls live"><ListPlus size={16} /> Add existing poll</button>
+          <button className="btn btn-primary" onClick={() => navigate('/polling?live=1')}><Plus size={16} /> Create poll</button>
         </div>
       </div>
 
@@ -110,7 +123,7 @@ export default function LivePollsPage() {
 
       {/* Table */}
       <div className="card" style={{ overflow: 'hidden', padding: 0 }}>
-        <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) 190px 110px 220px', gap: 16, padding: '14px 22px',
+        <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) 190px 110px 250px', gap: 16, padding: '14px 22px',
           background: 'var(--color-surface-raised)', borderBottom: '1px solid var(--color-border-light)', fontSize: '0.85rem', fontWeight: 600, color: 'var(--color-text-secondary)' }}
           className="live-polls-head">
           <span>Poll details</span><span>Status</span><span>Votes</span><span />
@@ -125,14 +138,14 @@ export default function LivePollsPage() {
             </div>
             <div style={{ fontWeight: 600, marginBottom: 4 }}>{polls.length ? 'No polls match' : 'No polls yet'}</div>
             <div style={{ color: 'var(--color-text-secondary)', fontSize: '0.9rem' }}>
-              {polls.length ? 'Try another tab or search.' : 'Create a poll, then come back here to run it live.'}
+              {polls.length ? 'Try another tab or search.' : 'Create a poll here, or add one of your Polling polls with "Add existing poll".'}
             </div>
           </div>
         ) : shown.map(p => {
           const st = liveStatus(p);
           return (
             <div key={p.id} onClick={() => navigate(`/live-polls/${p.id}`)} className="live-polls-row"
-              style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) 190px 110px 220px', gap: 16, alignItems: 'center',
+              style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) 190px 110px 250px', gap: 16, alignItems: 'center',
                 padding: '16px 22px', borderBottom: '1px solid var(--color-border-light)', cursor: 'pointer' }}>
               <div style={{ minWidth: 0 }}>
                 <div style={{ display: 'flex', alignItems: 'baseline', gap: 8, minWidth: 0 }}>
@@ -159,6 +172,7 @@ export default function LivePollsPage() {
                 <Users size={15} style={{ color: 'var(--color-text-light)' }} /> {p.vote_count || 0}
               </div>
               <div style={{ display: 'flex', gap: 6, justifyContent: 'flex-end' }} onClick={e => e.stopPropagation()}>
+                <button className="btn btn-sm btn-ghost" onClick={() => setLive(p, false)} title="Remove from Live Polls (stays in Polling)" aria-label="Remove from Live Polls"><X size={14} /></button>
                 <button className="btn btn-sm btn-outline" onClick={() => navigate(`/live-polls/${p.id}`)}>Open</button>
                 <button className="btn btn-sm btn-primary" disabled={!p.present_token || !(p.questions || []).length}
                   onClick={() => window.open(presentUrl(p), '_blank')} title="Open the full-screen presenter view">
@@ -181,6 +195,11 @@ export default function LivePollsPage() {
         </div>
       )}
 
+      {showAdd && (
+        <AddExistingModal polls={allPolls.filter(p => !p.is_live)} onClose={() => setShowAdd(false)}
+          onAdd={async (p) => { await setLive(p, true); setShowAdd(false); navigate(`/live-polls/${p.id}`); }} />
+      )}
+
       <style>{`
         .live-polls-row:hover { background: var(--color-surface-raised); }
         @media (max-width: 860px) {
@@ -189,6 +208,49 @@ export default function LivePollsPage() {
           .live-polls-row > div:last-child { justify-content: flex-start !important; }
         }
       `}</style>
+    </div>
+  );
+}
+
+// Pick one of your Polling polls (not yet in Live Polls) to run live.
+function AddExistingModal({ polls, onClose, onAdd }) {
+  const [search, setSearch] = useState('');
+  const [busy, setBusy] = useState(null);
+  const q = search.trim().toLowerCase();
+  const rows = polls.filter(p => (p.questions || []).length && (!q || (p.title || '').toLowerCase().includes(q)));
+  return (
+    <div className="modal-overlay" onClick={onClose}>
+      <div className="modal" onClick={e => e.stopPropagation()} style={{ maxWidth: 520 }}>
+        <div className="modal-header">
+          <h3>Add a poll to Live Polls</h3>
+          <button className="modal-close" onClick={onClose} style={{ background: 'none', border: 'none', cursor: 'pointer' }} aria-label="Close"><X size={18} /></button>
+        </div>
+        <div className="modal-body">
+          <p style={{ margin: '0 0 12px', color: 'var(--color-text-secondary)', fontSize: '0.9rem' }}>
+            Pick a poll from Polling to present it live. It stays in Polling too.
+          </p>
+          <input className="form-control" placeholder="Search polls" value={search} onChange={e => setSearch(e.target.value)} style={{ marginBottom: 10 }} autoFocus />
+          <div style={{ maxHeight: 340, overflowY: 'auto', border: '1px solid var(--color-border-light)', borderRadius: 10 }}>
+            {!rows.length ? (
+              <div style={{ padding: 24, textAlign: 'center', color: 'var(--color-text-secondary)', fontSize: '0.9rem' }}>
+                {polls.length ? 'No polls match.' : 'All your polls are already in Live Polls.'}
+              </div>
+            ) : rows.map(p => (
+              <div key={p.id} style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '10px 14px', borderBottom: '1px solid var(--color-border-light)' }}>
+                <div style={{ flex: 1, minWidth: 0 }}>
+                  <div style={{ fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{p.title}</div>
+                  <div style={{ fontSize: '0.8rem', color: 'var(--color-text-secondary)' }}>
+                    {(p.questions || []).length} question{(p.questions || []).length !== 1 ? 's' : ''} · {liveStatus(p).label} · {p.vote_count || 0} votes
+                  </div>
+                </div>
+                <button className="btn btn-sm btn-primary" disabled={busy === p.id} onClick={async () => { setBusy(p.id); await onAdd(p); setBusy(null); }}>
+                  {busy === p.id ? <Loader size={13} className="spinning" /> : <Plus size={13} />} Add
+                </button>
+              </div>
+            ))}
+          </div>
+        </div>
+      </div>
     </div>
   );
 }

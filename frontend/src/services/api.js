@@ -284,6 +284,17 @@ export const addinLogin = async (email, password) => {
 };
 export const addinPolls = () =>
   axios.get(`${API_BASE}/public/office-addin/polls`, { headers: { Authorization: `Bearer ${getAddinToken()}` } });
+const addinAuth = () => ({ headers: { Authorization: `Bearer ${getAddinToken()}` } });
+// Side panel: create a poll (or add a question to one), and get a ready slide to insert.
+export const addinCreatePoll = (data) => axios.post(`${API_BASE}/public/office-addin/polls`, data, addinAuth());
+export const addinSlide = (pollId, question) =>
+  axios.get(`${API_BASE}/public/office-addin/slide`, {
+    ...addinAuth(),
+    params: { poll_id: pollId, origin: window.location.origin, ...(question === null || question === undefined ? {} : { question }) },
+  });
+// Mac: a Terminal command (a downloaded .pkg is unsigned, so macOS Gatekeeper blocks it).
+export const macAddinInstallCommand = () =>
+  `curl -fsSL "${API_BASE.startsWith('http') ? API_BASE : window.location.origin + API_BASE}/public/office-addin/install-mac.sh?origin=${window.location.origin}" | bash`;
 
 // ─── MABM (Medical Advisory Board Meeting) module ──────────────────────────
 // Backend uses snake_case; frontend keeps camelCase. Adapters handle the diff

@@ -2,6 +2,7 @@ import React, { useState, useEffect, useCallback } from 'react';
 import { Loader, AlertCircle, Settings, BarChart3, Search, ChevronRight, ArrowLeft } from 'lucide-react';
 import { getPresentState, addinLogin, addinPolls, getAddinToken, clearAddinToken } from '../services/api';
 import { LivePollView } from './PollPresentPage';
+import { loadOffice } from '../utils/officeLoader';
 
 /**
  * PowerPoint content add-in (/office/poll). Inserted on a slide via
@@ -9,34 +10,8 @@ import { LivePollView } from './PollPresentPage';
  * (Office document settings), so the slide shows live results in the slideshow.
  * Opened in a plain browser it still works, keeping the choice in localStorage.
  */
-const OFFICE_JS = 'https://appsforoffice.microsoft.com/lib/1/hosted/office.js';
 const KEY_SETTING = 'tqPresentKey';
 const Q_SETTING = 'tqQuestion';
-
-// Load office.js exactly once per page. React runs effects twice in development, and a
-// second copy of office.js crashes ("Cannot redefine property: context").
-let officePromise = null;
-function loadOffice() {
-  if (officePromise) return officePromise;
-  officePromise = new Promise((resolve) => {
-    const done = () => {
-      try { window.Office.onReady(resolve); } catch { resolve(null); }
-    };
-    if (window.Office) { done(); return; }
-    // office.js blanks history.pushState/replaceState, which React Router needs.
-    const { pushState, replaceState } = window.history;
-    const s = document.createElement('script');
-    s.src = OFFICE_JS;
-    s.onload = () => {
-      window.history.pushState = window.history.pushState || pushState;
-      window.history.replaceState = window.history.replaceState || replaceState;
-      done();
-    };
-    s.onerror = () => resolve(null);
-    document.head.appendChild(s);
-  });
-  return officePromise;
-}
 
 const settingsApi = () => window.Office?.context?.document?.settings || null;
 
@@ -64,7 +39,7 @@ function parseKey(input) {
   return m ? m[1] : v;
 }
 
-const input = { width: '100%', padding: '9px 12px', fontSize: 14, border: '1px solid #CBD5E1', borderRadius: 8, boxSizing: 'border-box', marginBottom: 10 };
+const input = { width: '100%', padding: '9px 12px', fontSize: 14, border: '1px solid #CBD5E1', borderRadius: 8, boxSizing: 'border-box', marginBottom: 10, background: '#fff', color: '#0F172A', colorScheme: 'light' };
 const primaryBtn = { width: '100%', padding: 10, border: 'none', borderRadius: 8, background: '#3EA151', color: '#fff', fontWeight: 600, cursor: 'pointer', fontSize: 14 };
 const linkBtn = { display: 'inline-flex', alignItems: 'center', gap: 4, padding: 0, background: 'none', border: 'none', color: '#64748B', cursor: 'pointer', fontSize: 13 };
 const hint = { color: '#64748B', fontSize: 13, margin: '0 0 14px' };
@@ -173,7 +148,7 @@ export default function OfficePollAddin() {
         {inEditView && (
           <button type="button" onClick={() => setEditing(true)} title="Choose another poll or question"
             style={{ position: 'absolute', bottom: 8, left: '50%', transform: 'translateX(-50%)', display: 'inline-flex', alignItems: 'center', gap: 6,
-              padding: '5px 12px', fontSize: 12, borderRadius: 999, border: '1px solid #CBD5E1', background: '#fff', cursor: 'pointer', zIndex: 20 }}>
+              padding: '5px 12px', fontSize: 12, borderRadius: 999, border: '1px solid #CBD5E1', background: '#fff', color: '#0F172A', colorScheme: 'light', cursor: 'pointer', zIndex: 20 }}>
             <Settings size={13} /> Change poll
           </button>
         )}
@@ -182,7 +157,7 @@ export default function OfficePollAddin() {
   }
 
   return (
-    <div style={{ minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center', background: '#F8FAFC', padding: 20,
+    <div style={{ minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center', background: '#F8FAFC', padding: 20, color: '#0F172A', colorScheme: 'light',
       fontFamily: 'Inter, "Segoe UI", system-ui, sans-serif' }}>
       <div style={{ width: '100%', maxWidth: 480, background: '#fff', border: '1px solid #E2E8F0', borderRadius: 14, padding: 24 }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 6 }}>

@@ -16,7 +16,8 @@
     "recharts": "^3.7.0"
   },
   "scripts": {
-    "start": "react-scripts start",
+    "start": "HTTPS=true SSL_CRT_FILE=$HOME/.turaquant-dev-certs/localhost.pem SSL_KEY_FILE=$HOME/.turaquant-dev-certs/localhost-key.pem REACT_APP_API_URL=/api/v1 react-scripts start",
+    "start:http": "react-scripts start",
     "build": "react-scripts build",
     "test": "react-scripts test",
     "eject": "react-scripts eject"

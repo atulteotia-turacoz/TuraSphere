@@ -34,6 +34,9 @@ class Poll(Base):
     join_code = Column(String(10), unique=True, nullable=True, index=True)
     present_token = Column(String(64), unique=True, nullable=True, index=True)
     live_question = Column(Integer, nullable=True)
+    # Shown in Live Polls (Slido-style). Normal Polling-page polls (incl. Advisory Board
+    # ones) stay out until they are presented or added there.
+    is_live = Column(Boolean, default=False, nullable=False, server_default="0")
     created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
     updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow, nullable=False)
 

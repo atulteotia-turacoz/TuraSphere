@@ -344,3 +344,27 @@ Live: the nginx `client_max_body_size 20M` already allows 10 MB uploads. The upl
   - Import reads Title / First Name / Middle Name / Last Name columns (also Salutation, Surname, …). Without them, the Name column is split.
   - New placeholders `{{title}}` and `{{middle_name}}`. An empty placeholder doesn't leave a double space.
   - Export gets Title / First / Middle / Last name columns; the full-name column is now headed "Full name".
+
+**Follow-up (2026-12-07): PowerPoint side panel (Slido-style) + Mac install fix.** No schema change.
+- `api/endpoints/polls.py`:
+  - New **task pane add-in** (`OFFICE_TASKPANE_ID = 3f9c2a71-…`): `GET /public/office-addin/taskpane-manifest.xml`. It adds a **TuraQuant Poll** button on PowerPoint's Home tab that opens `/office/taskpane` on the right.
+  - New `GET /public/office-addin/install-mac.sh`: a Mac install script, run with `curl … | bash`. It writes both manifests into `~/Library/Containers/com.microsoft.Powerpoint/Data/Documents/wef`, clears PowerPoint's add-in cache and quits PowerPoint.
+  - `install-windows.cmd` now downloads and registers both manifests and clears the Office `Wef` cache.
+  - The add-in token check moved into `_addin_user()`. `GET /public/office-addin/polls` also returns option texts and `allow_multiple` for each question.
+  - New `POST /public/office-addin/polls` takes `{title?, poll_id?, question:{title, type: choice|text, options[], allow_multiple}}`. It creates a poll, or adds the question to one of your polls, and returns `{poll, question}`.
+  - New `GET /public/office-addin/slide?poll_id=&question=&origin=` returns `{base64}`: a one-slide .pptx for `PowerPoint.insertSlidesFromBase64`. Leaving out `question` gives a follow-live slide.
+- `services/poll_pptx.py`:
+  - The question slide drawing moved into `_add_question_slide()`. The downloaded deck looks the same.
+  - New `build_addin_slide_pptx()` builds the question slide and embeds the TuraQuant Live Poll content add-in below the join strip, already set to `tqPresentKey` / `tqQuestion` (webextension part: `store="developer" storeType="Registry"`, with EXCatalog / FileSystem alternates).
+- The slide add-in's display name is now **TuraQuant Slide Results** (it was "TuraQuant Live Poll"), so it isn't confused with the **TuraQuant Poll** side panel in PowerPoint's Add-ins list. The ID is unchanged, so existing slides keep working.
+- `POST /public/office-addin/polls` now creates the poll as **active**, not draft. Adding a question to a draft poll also makes it active. A poll made in PowerPoint is meant to be presented.
+
+**Follow-up (2026-12-07): Live Polls lists only live polls.** ⚠️ **Schema change.** The `main.py` startup migration runs it automatically.
+- `models/poll.py`: new column `polls.is_live` (TINYINT(1) NOT NULL DEFAULT 0).
+- `main.py`: adds the column, then sets `is_live = 1` for polls whose `live_question IS NOT NULL` (already being presented). It prints `[polls.is_live] added; N poll(s) kept in Live Polls`. All other existing polls, including Advisory Board ones, leave Live Polls but stay in Polling.
+- `api/endpoints/polls.py`:
+  - `PollCreate.is_live` and `PollUpdate.is_live` are new, and `_poll_to_dict` returns `is_live`.
+  - A poll is set to `is_live = true` automatically when it is presented (`/public/present/{key}/control`), downloaded as a deck (`/polls/{id}/pptx`), created or extended from the PowerPoint panel, or inserted as a slide.
+- PowerPoint panel endpoints only work with Live Polls (`is_live = true`). `GET /public/office-addin/polls` lists only those. `POST …/polls` with `poll_id` and `GET …/slide` return 404 "Poll not found in Live Polls" for a normal Polling poll. Creating a new poll from the panel still makes a live poll.
+- `poll_pptx.build_addin_slide_pptx`: the embedded add-in now covers the **whole slide**. Before, it sat below the slide's join strip, so the join bar and code showed twice. The slide's own shapes stay underneath as a fallback.
+- `poll_pptx.addin_snapshot_png()` (new, uses Pillow and `backend/fonts/Aptos*.ttf`): draws a 1600×900 preview of the live slide (join bar, code, QR, question, options at 0%). It is used as the embedded add-in's snapshot, so the thumbnail and the slide before the add-in loads show the poll instead of a blank box. If drawing fails, it falls back to the transparent image.

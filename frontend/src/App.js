@@ -26,6 +26,7 @@ import PublicPollPage from './pages/PublicPollPage';
 import PollPresentPage from './pages/PollPresentPage';
 import PollJoinPage from './pages/PollJoinPage';
 import OfficePollAddin from './pages/OfficePollAddin';
+import OfficePollTaskpane from './pages/OfficePollTaskpane';
 import PublicMeetingJoinPage from './pages/PublicMeetingJoinPage';
 import PublicClientPortalPage from './pages/PublicClientPortalPage';
 import PollingPage from './pages/PollingPage';
@@ -125,6 +126,7 @@ export default function App() {
       <Route path="/join/:code" element={<PollJoinPage />} />
       <Route path="/present/:key" element={<PollPresentPage />} />
       <Route path="/office/poll" element={<OfficePollAddin />} />
+      <Route path="/office/taskpane" element={<OfficePollTaskpane />} />
       <Route path="/meeting/join/:token" element={<PublicMeetingJoinPage />} />
       <Route path="/client/:token" element={<PublicClientPortalPage />} />
 

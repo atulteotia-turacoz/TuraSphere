@@ -33,6 +33,7 @@ class PollCreate(BaseModel):
     questions: List[PollQuestionSchema] = []
     show_results: bool = True
     require_name: bool = False
+    is_live: bool = False  # created from Live Polls → listed there
 
 
 class PollUpdate(BaseModel):
@@ -43,6 +44,7 @@ class PollUpdate(BaseModel):
     show_results: Optional[bool] = None
     require_name: Optional[bool] = None
     status: Optional[str] = None
+    is_live: Optional[bool] = None  # add to / remove from Live Polls
 
 
 class PublicVoteSchema(BaseModel):
@@ -100,6 +102,7 @@ def _poll_to_dict(poll: Poll, include_votes: bool = False):
         "join_code": poll.join_code,
         "present_token": poll.present_token,
         "live_question": poll.live_question,
+        "is_live": bool(poll.is_live),
         "vote_count": len(poll.votes),
         "created_at": poll.created_at.isoformat(),
         "updated_at": poll.updated_at.isoformat(),
@@ -247,6 +250,7 @@ def create_poll(data: PollCreate, db: Session = Depends(get_db), current_user: U
         require_name=data.require_name,
         token=uuid.uuid4().hex,
         status=PollStatus.draft,
+        is_live=bool(data.is_live),
     )
     _ensure_live_keys(poll, db)
     db.add(poll)
@@ -293,6 +297,8 @@ def update_poll(poll_id: int, data: PollUpdate, db: Session = Depends(get_db), c
         poll.questions = json.dumps(data.questions)
     if data.show_results is not None:
         poll.show_results = data.show_results
+    if data.is_live is not None:
+        poll.is_live = data.is_live
     if data.require_name is not None:
         poll.require_name = data.require_name
     if data.status is not None:
@@ -437,8 +443,9 @@ def download_poll_pptx(poll_id: int, origin: Optional[str] = Query(None),
         raise HTTPException(status_code=404, detail="Poll not found")
     if poll.user_id != current_user.id and current_user.role not in ("admin", "super_admin"):
         raise HTTPException(status_code=403, detail="Access denied")
-    if _ensure_live_keys(poll, db):
-        db.commit()
+    _ensure_live_keys(poll, db)
+    poll.is_live = True  # presented → listed in Live Polls
+    db.commit()
 
     data = build_poll_pptx(poll.title, _get_questions(poll), poll.join_code,
                            _public_base(origin), poll.present_token)
@@ -506,6 +513,7 @@ def present_control(key: str, data: PresentControl, db: Session = Depends(get_db
     poll = _get_by_present_key(key, db)
     questions = _get_questions(poll)
     sent = data.model_fields_set
+    poll.is_live = True  # presented → listed in Live Polls
 
     if "question" in sent:
         q = data.question
@@ -540,8 +548,8 @@ def office_addin_manifest_xml(base: str) -> str:
   <Version>1.0.0.0</Version>
   <ProviderName>TuraQuant</ProviderName>
   <DefaultLocale>en-US</DefaultLocale>
-  <DisplayName DefaultValue="TuraQuant Live Poll"/>
-  <Description DefaultValue="Show a TuraQuant poll with live results inside a slide."/>
+  <DisplayName DefaultValue="TuraQuant Slide Results"/>
+  <Description DefaultValue="Live poll results on a slide. Added for you by TuraQuant Poll → Insert; no need to open it yourself."/>
   <IconUrl DefaultValue="{base}/logo192.png"/>
   <HighResolutionIconUrl DefaultValue="{base}/logo512.png"/>
   <SupportUrl DefaultValue="{base}/live-polls"/>
@@ -562,6 +570,129 @@ def office_addin_manifest_xml(base: str) -> str:
 """
 
 
+# The Slido-style side panel: a ribbon button (Home → TuraQuant Poll) opens a task pane
+# where you sign in, create a poll, pick an existing one and insert it as a slide.
+OFFICE_TASKPANE_ID = "3f9c2a71-58d4-4c0e-b6a2-91e7d4c50a2f"
+
+
+def office_taskpane_manifest_xml(base: str) -> str:
+    return f"""<?xml version="1.0" encoding="UTF-8"?>
+<OfficeApp xmlns="http://schemas.microsoft.com/office/appforoffice/1.1"
+           xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+           xmlns:bt="http://schemas.microsoft.com/office/officeappbasictypes/1.0"
+           xmlns:ov="http://schemas.microsoft.com/office/taskpaneappversionoverrides"
+           xsi:type="TaskPaneApp">
+  <Id>{OFFICE_TASKPANE_ID}</Id>
+  <Version>1.0.0.0</Version>
+  <ProviderName>TuraQuant</ProviderName>
+  <DefaultLocale>en-US</DefaultLocale>
+  <DisplayName DefaultValue="TuraQuant Poll"/>
+  <Description DefaultValue="Create TuraQuant polls and insert them as live slides, right inside PowerPoint."/>
+  <IconUrl DefaultValue="{base}/logo192.png"/>
+  <HighResolutionIconUrl DefaultValue="{base}/logo512.png"/>
+  <SupportUrl DefaultValue="{base}/live-polls"/>
+  <AppDomains>
+    <AppDomain>{base}</AppDomain>
+  </AppDomains>
+  <Hosts>
+    <Host Name="Presentation"/>
+  </Hosts>
+  <DefaultSettings>
+    <SourceLocation DefaultValue="{base}/office/taskpane"/>
+  </DefaultSettings>
+  <Permissions>ReadWriteDocument</Permissions>
+  <VersionOverrides xmlns="http://schemas.microsoft.com/office/taskpaneappversionoverrides" xsi:type="VersionOverridesV1_0">
+    <Hosts>
+      <Host xsi:type="Presentation">
+        <DesktopFormFactor>
+          <ExtensionPoint xsi:type="PrimaryCommandSurface">
+            <OfficeTab id="TabHome">
+              <Group id="TQ.Group">
+                <Label resid="TQ.GroupLabel"/>
+                <Icon>
+                  <bt:Image size="16" resid="TQ.Icon"/>
+                  <bt:Image size="32" resid="TQ.Icon"/>
+                  <bt:Image size="80" resid="TQ.Icon"/>
+                </Icon>
+                <Control xsi:type="Button" id="TQ.OpenPane">
+                  <Label resid="TQ.ButtonLabel"/>
+                  <Supertip>
+                    <Title resid="TQ.ButtonLabel"/>
+                    <Description resid="TQ.ButtonTip"/>
+                  </Supertip>
+                  <Icon>
+                    <bt:Image size="16" resid="TQ.Icon"/>
+                    <bt:Image size="32" resid="TQ.Icon"/>
+                    <bt:Image size="80" resid="TQ.Icon"/>
+                  </Icon>
+                  <Action xsi:type="ShowTaskpane">
+                    <TaskpaneId>TQPollPane</TaskpaneId>
+                    <SourceLocation resid="TQ.PaneUrl"/>
+                  </Action>
+                </Control>
+              </Group>
+            </OfficeTab>
+          </ExtensionPoint>
+        </DesktopFormFactor>
+      </Host>
+    </Hosts>
+    <Resources>
+      <bt:Images>
+        <bt:Image id="TQ.Icon" DefaultValue="{base}/logo192.png"/>
+      </bt:Images>
+      <bt:Urls>
+        <bt:Url id="TQ.PaneUrl" DefaultValue="{base}/office/taskpane"/>
+      </bt:Urls>
+      <bt:ShortStrings>
+        <bt:String id="TQ.GroupLabel" DefaultValue="TuraQuant"/>
+        <bt:String id="TQ.ButtonLabel" DefaultValue="TuraQuant Poll"/>
+      </bt:ShortStrings>
+      <bt:LongStrings>
+        <bt:String id="TQ.ButtonTip" DefaultValue="Sign in, create a poll or pick one of yours, and insert it as a live slide."/>
+      </bt:LongStrings>
+    </Resources>
+  </VersionOverrides>
+</OfficeApp>
+"""
+
+
+@router.get("/public/office-addin/taskpane-manifest.xml")
+def office_taskpane_manifest(origin: Optional[str] = Query(None)):
+    return Response(content=office_taskpane_manifest_xml(_public_base(origin)), media_type="application/xml",
+                    headers={"Content-Disposition": 'attachment; filename="turaquant-poll-taskpane-manifest.xml"'})
+
+
+@router.get("/public/office-addin/install-mac.sh")
+def office_addin_mac_installer(origin: Optional[str] = Query(None)):
+    """Mac installer as a shell script, run from Terminal with
+    `curl -fsSL <url> | bash`. Unlike a downloaded .pkg (unsigned, so Gatekeeper
+    blocks it), nothing is quarantined. Writes both manifests into PowerPoint's
+    sideload folder and clears PowerPoint's add-in cache."""
+    base = _public_base(origin)
+    script = f"""#!/bin/bash
+set -e
+echo "Installing TuraQuant Poll for PowerPoint..."
+C="$HOME/Library/Containers/com.microsoft.Powerpoint/Data"
+D="$C/Documents/wef"
+mkdir -p "$D"
+rm -f "$D"/turaquant-live-poll-manifest*.xml
+curl -fsSL "{base}/api/v1/public/office-addin/manifest.xml?origin={base}" -o "$D/turaquant-live-poll.xml"
+curl -fsSL "{base}/api/v1/public/office-addin/taskpane-manifest.xml?origin={base}" -o "$D/turaquant-poll-taskpane.xml"
+# PowerPoint keeps a cache of add-in manifests; clear it so the new ones are read.
+rm -rf "$C/Library/Application Support/Microsoft/Office/16.0/Wef" 2>/dev/null || true
+rm -rf "$C/Library/Caches/com.microsoft.Powerpoint/Wef" 2>/dev/null || true
+if pgrep -xq "Microsoft PowerPoint"; then
+  echo "Closing PowerPoint so it picks up the add-in..."
+  osascript -e 'tell application "Microsoft PowerPoint" to quit' >/dev/null 2>&1 || true
+fi
+echo ""
+echo "Done. Open PowerPoint: the TuraQuant Poll button is on the Home tab"
+echo "(or Insert > Add-ins > My Add-ins > Developer Add-ins)."
+"""
+    return Response(content=script, media_type="text/plain; charset=utf-8",
+                    headers={"Cache-Control": "no-store"})
+
+
 @router.get("/public/office-addin/manifest.xml")
 def office_addin_manifest(origin: Optional[str] = Query(None)):
     """PowerPoint content add-in: puts the live results inside a slide (like Slido for
@@ -577,14 +708,16 @@ def office_addin_windows_installer(origin: Optional[str] = Query(None)):
     add-in shows in PowerPoint → Insert → My Add-ins. No admin rights needed."""
     base = _public_base(origin)
     url = f"{base}/api/v1/public/office-addin/manifest.xml?origin={base}"
+    pane_url = f"{base}/api/v1/public/office-addin/taskpane-manifest.xml?origin={base}"
     script = "\r\n".join([
         "@echo off",
         "title TuraQuant Live Poll - PowerPoint add-in installer",
         "echo Installing the TuraQuant Live Poll add-in for PowerPoint...",
         'set "TQDIR=%LOCALAPPDATA%\\TuraQuant"',
         'set "TQFILE=%TQDIR%\\turaquant-live-poll.xml"',
+        'set "TQPANE=%TQDIR%\\turaquant-poll-taskpane.xml"',
         'if not exist "%TQDIR%" mkdir "%TQDIR%"',
-        f'powershell -NoProfile -ExecutionPolicy Bypass -Command "[Net.ServicePointManager]::SecurityProtocol=[Net.SecurityProtocolType]::Tls12; Invoke-WebRequest -UseBasicParsing -Uri \'{url}\' -OutFile $env:TQFILE"',
+        f'powershell -NoProfile -ExecutionPolicy Bypass -Command "[Net.ServicePointManager]::SecurityProtocol=[Net.SecurityProtocolType]::Tls12; Invoke-WebRequest -UseBasicParsing -Uri \'{url}\' -OutFile $env:TQFILE; Invoke-WebRequest -UseBasicParsing -Uri \'{pane_url}\' -OutFile $env:TQPANE"',
         'if not exist "%TQFILE%" (',
         "  echo.",
         "  echo Could not download the add-in. Check your internet connection and try again.",
@@ -592,9 +725,11 @@ def office_addin_windows_installer(origin: Optional[str] = Query(None)):
         "  exit /b 1",
         ")",
         'reg add "HKCU\\Software\\Microsoft\\Office\\16.0\\WEF\\Developer" /v "%TQFILE%" /t REG_SZ /d "%TQFILE%" /f >nul',
+        'if exist "%TQPANE%" reg add "HKCU\\Software\\Microsoft\\Office\\16.0\\WEF\\Developer" /v "%TQPANE%" /t REG_SZ /d "%TQPANE%" /f >nul',
+        'if exist "%LOCALAPPDATA%\\Microsoft\\Office\\16.0\\Wef" rmdir /s /q "%LOCALAPPDATA%\\Microsoft\\Office\\16.0\\Wef" >nul 2>&1',
         "echo.",
         "echo Done! Close PowerPoint completely and open it again.",
-        "echo Then: Insert ^> Add-ins ^> My Add-ins ^> TuraQuant Live Poll.",
+        "echo Then click TuraQuant Poll on the Home tab: sign in, create or pick a poll, Insert.",
         "echo.",
         "pause",
         "",
@@ -630,8 +765,7 @@ def office_addin_login(data: AddinLogin, db: Session = Depends(get_db)):
     return {"token": token, "name": user.full_name or user.email}
 
 
-@router.get("/public/office-addin/polls")
-def office_addin_polls(authorization: Optional[str] = Header(None), db: Session = Depends(get_db)):
+def _addin_user(authorization: Optional[str], db: Session) -> User:
     raw = (authorization or "").removeprefix("Bearer ").strip()
     try:
         payload = decode_token(raw) if raw else {}
@@ -642,18 +776,110 @@ def office_addin_polls(authorization: Optional[str] = Header(None), db: Session 
     user = db.query(User).filter(User.id == int(payload.get("sub") or 0)).first()
     if not user or not user.is_active or payload.get("pw") != _pw_tag(user):
         raise HTTPException(status_code=401, detail="Please sign in again")
-    polls = db.query(Poll).filter(Poll.user_id == user.id).order_by(Poll.created_at.desc()).all()
+    return user
+
+
+def _addin_poll_dict(p: Poll) -> dict:
+    qs = _get_questions(p) or []
+    return {
+        "id": p.id, "title": p.title, "join_code": p.join_code, "present_token": p.present_token,
+        "status": p.status.value if hasattr(p.status, "value") else p.status,
+        "live_question": p.live_question,
+        "questions": [{"title": (q or {}).get("title"), "type": (q or {}).get("type"),
+                       "options": [_opt_text(o) for o in ((q or {}).get("options") or [])],
+                       "allow_multiple": bool((q or {}).get("allow_multiple"))} for q in qs],
+    }
+
+
+def _opt_text(o) -> str:
+    return o if isinstance(o, str) else ((o or {}).get("text") or "")
+
+
+@router.get("/public/office-addin/polls")
+def office_addin_polls(authorization: Optional[str] = Header(None), db: Session = Depends(get_db)):
+    user = _addin_user(authorization, db)
+    # Only Live Polls: normal Polling polls (e.g. Advisory Board ones) never show in PowerPoint.
+    polls = (db.query(Poll).filter(Poll.user_id == user.id, Poll.is_live.is_(True))
+             .order_by(Poll.created_at.desc()).all())
     if any([_ensure_live_keys(p, db) for p in polls]):
         db.commit()
-    out = []
-    for p in polls:
-        qs = _get_questions(p) or []
-        if not qs:
-            continue
-        out.append({
-            "id": p.id, "title": p.title, "join_code": p.join_code, "present_token": p.present_token,
-            "status": p.status.value if hasattr(p.status, "value") else p.status,
-            "live_question": p.live_question,
-            "questions": [{"title": (q or {}).get("title"), "type": (q or {}).get("type")} for q in qs],
-        })
+    out = [_addin_poll_dict(p) for p in polls if _get_questions(p)]
     return {"name": user.full_name or user.email, "polls": out}
+
+
+class AddinQuestion(BaseModel):
+    title: str
+    type: str = "choice"  # choice | text
+    options: List[str] = []
+    allow_multiple: bool = False
+
+
+class AddinPollCreate(BaseModel):
+    title: Optional[str] = None
+    poll_id: Optional[int] = None  # add the question to this poll instead of a new one
+    question: AddinQuestion
+
+
+@router.post("/public/office-addin/polls")
+def office_addin_create(data: AddinPollCreate, authorization: Optional[str] = Header(None),
+                        db: Session = Depends(get_db)):
+    """Create a poll (or add a question to one of yours) from the PowerPoint side panel.
+    Returns the poll and the new question's index, ready to insert as a slide."""
+    user = _addin_user(authorization, db)
+    q = data.question
+    title = (q.title or "").strip()
+    if not title:
+        raise HTTPException(status_code=400, detail="Type the question")
+    qtype = "text" if q.type == "text" else "choice"
+    opts = [o.strip() for o in q.options if (o or "").strip()]
+    if qtype == "choice" and len(opts) < 2:
+        raise HTTPException(status_code=400, detail="Add at least two options")
+    question = {"title": title, "type": qtype, "allow_multiple": bool(q.allow_multiple) and qtype == "choice",
+                "options": [{"text": o} for o in opts] if qtype == "choice" else []}
+
+    if data.poll_id:
+        poll = db.query(Poll).filter(Poll.id == data.poll_id, Poll.user_id == user.id,
+                                     Poll.is_live.is_(True)).first()
+        if not poll:
+            raise HTTPException(status_code=404, detail="Poll not found in Live Polls")
+        qs = _get_questions(poll) or []
+        qs.append(question)
+        poll.questions = json.dumps(qs)
+        # Made from PowerPoint to be presented, so it is open for voting (not a draft).
+        if poll.status == PollStatus.draft:
+            poll.status = PollStatus.active
+        poll.is_live = True
+        _ensure_live_keys(poll, db)
+    else:
+        poll = Poll(user_id=user.id, title=(data.title or "").strip() or title[:200],
+                    questions=json.dumps([question]), show_results=True, require_name=False,
+                    token=uuid.uuid4().hex, status=PollStatus.active, is_live=True)
+        _ensure_live_keys(poll, db)
+        db.add(poll)
+    db.commit()
+    db.refresh(poll)
+    return {"poll": _addin_poll_dict(poll), "question": len(_get_questions(poll)) - 1}
+
+
+@router.get("/public/office-addin/slide")
+def office_addin_slide(poll_id: int, question: Optional[int] = Query(None), origin: Optional[str] = Query(None),
+                       authorization: Optional[str] = Header(None), db: Session = Depends(get_db)):
+    """One-slide deck (base64) for PowerPoint.insertSlidesFromBase64: the question on the
+    slide plus the TuraQuant Live Poll add-in already set to it. question omitted =
+    the slide follows whichever question is live."""
+    import base64
+    from app.services.poll_pptx import build_addin_slide_pptx
+
+    user = _addin_user(authorization, db)
+    poll = db.query(Poll).filter(Poll.id == poll_id, Poll.user_id == user.id, Poll.is_live.is_(True)).first()
+    if not poll:
+        raise HTTPException(status_code=404, detail="Poll not found in Live Polls")
+    qs = _get_questions(poll) or []
+    if question is not None and (question < 0 or question >= len(qs)):
+        raise HTTPException(status_code=400, detail="Invalid question")
+    _ensure_live_keys(poll, db)
+    poll.is_live = True  # inserted in a deck → listed in Live Polls
+    db.commit()
+    data = build_addin_slide_pptx(qs, question, poll.join_code, _public_base(origin),
+                                  poll.present_token, OFFICE_ADDIN_ID)
+    return {"base64": base64.b64encode(data).decode("ascii")}

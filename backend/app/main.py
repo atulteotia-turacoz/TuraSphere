@@ -474,6 +474,11 @@ def on_startup():
                         conn.execute(text("CREATE UNIQUE INDEX ix_polls_present_token ON polls (present_token)"))
                     if "live_question" not in cols:
                         conn.execute(text("ALTER TABLE polls ADD COLUMN live_question INT NULL"))
+                    if "is_live" not in cols:
+                        conn.execute(text("ALTER TABLE polls ADD COLUMN is_live TINYINT(1) NOT NULL DEFAULT 0"))
+                        # Polls already presented (a question is live) stay in Live Polls.
+                        n = conn.execute(text("UPDATE polls SET is_live = 1 WHERE live_question IS NOT NULL")).rowcount
+                        print(f"[polls.is_live] added; {n} poll(s) kept in Live Polls")
         except Exception as e:
             print(f"[polls.live migration] skipped: {e}")
 

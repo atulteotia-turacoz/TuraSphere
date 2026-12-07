@@ -12,6 +12,7 @@
 // PRODUCTION: replicate in nginx — set the same two headers on the SPA fallback
 // for location ^~ /meeting-room only. See 02_FRONTEND_FILES.md (same date).
 const ISOLATED = ['/meeting-room', '/meeting/join'];  // routes that embed the Zoom SDK
+const { createProxyMiddleware } = require('http-proxy-middleware');
 
 module.exports = function (app) {
   app.use((req, res, next) => {
@@ -21,4 +22,8 @@ module.exports = function (app) {
     }
     next();
   });
+  // Same-origin API for local HTTPS testing (PowerPoint add-ins need HTTPS, and an
+  // https page cannot call http://localhost:8000). Used only when started with
+  // REACT_APP_API_URL=/api/v1, which `npm start` sets (`npm run start:http` does not).
+  app.use('/api', createProxyMiddleware({ target: 'http://localhost:8000', changeOrigin: true }));
 };

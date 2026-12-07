@@ -4,7 +4,7 @@ import {
   AlertCircle, Loader, FileText, ToggleRight, ToggleLeft, BarChart3,
   Clock, Users, Link2, Eye, Edit3, Save, ImagePlus, X, Presentation,
 } from 'lucide-react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import {
   listPolls, createPoll, deletePoll, updatePoll, getPollResults, deletePollVote, uploadSurveyImage,
 } from '../services/api';
@@ -86,7 +86,10 @@ export default function PollingPage() {
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
   const [sortBy, setSortBy] = useState('recent');
-  const [showCreate, setShowCreate] = useState(false);
+  // Live Polls → "Create poll" opens /polling?live=1: the new poll is listed in Live Polls.
+  const [searchParams] = useSearchParams();
+  const forLive = searchParams.get('live') === '1';
+  const [showCreate, setShowCreate] = useState(forLive);
   const [newTitle, setNewTitle] = useState('');
   const [newQuestions, setNewQuestions] = useState([
     { title: '', options: [blankOption(), blankOption()], allow_multiple: false },
@@ -134,7 +137,8 @@ export default function PollingPage() {
     }
     setCreating(true);
     try {
-      await createPoll({
+      const res = await createPoll({
+        is_live: forLive,
         title: newTitle.trim(),
         questions: newQuestions.map(q => ({
           title: q.title.trim(),
@@ -144,6 +148,7 @@ export default function PollingPage() {
         })),
       });
       setShowCreate(false); setNewTitle(''); setNewQuestions([{ title: '', type: 'choice', options: [blankOption(), blankOption()], allow_multiple: false }]);
+      if (forLive && res.data?.id) { navigate(`/live-polls/${res.data.id}`); return; }
       await fetchPolls();
     } catch { setError('Failed to create poll'); }
     finally { setCreating(false); }
