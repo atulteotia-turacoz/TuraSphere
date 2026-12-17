@@ -9,6 +9,7 @@ from datetime import date
 from typing import List, Dict, Any, Optional
 from sqlalchemy.orm import Session
 from app.models.configuration import AIConfiguration
+from app.core.crypto import decrypt as _decrypt_secret
 
 logger = logging.getLogger(__name__)
 
@@ -230,6 +231,23 @@ def _parse_json_response(content: str) -> dict:
     raise ValueError("AI returned an invalid response. Please try again.")
 
 
+def ai_api_key(config: AIConfiguration) -> str:
+    """The provider key in plaintext.
+
+    Keys may be stored encrypted ("enc::…"). One that will not decrypt here was
+    encrypted under another server's secret (a database copied between
+    machines); sending it as-is gets a 401 from the provider, so say plainly
+    that it has to be re-entered.
+    """
+    key = _decrypt_secret(config.api_key or "") or ""
+    if key.startswith("enc::"):
+        raise ValueError(
+            f"The API key of AI configuration '{config.display_name}' cannot be decrypted on this "
+            "server (it was saved under a different secret key). Re-enter it in Super Admin."
+        )
+    return key
+
+
 def call_openai(config: AIConfiguration, prompt: str, temperature: float = None,
                 max_tokens: int = None) -> dict:
     """Call OpenAI API.
@@ -244,7 +262,7 @@ def call_openai(config: AIConfiguration, prompt: str, temperature: float = None,
     """
     from openai import OpenAI
 
-    client_kwargs = {"api_key": config.api_key}
+    client_kwargs = {"api_key": ai_api_key(config)}
     if config.api_base_url:
         client_kwargs["base_url"] = config.api_base_url
 
@@ -272,7 +290,7 @@ def call_anthropic(config: AIConfiguration, prompt: str, temperature: float = No
     """
     import anthropic
 
-    client_kwargs = {"api_key": config.api_key}
+    client_kwargs = {"api_key": ai_api_key(config)}
     if config.api_base_url:
         client_kwargs["base_url"] = config.api_base_url
 

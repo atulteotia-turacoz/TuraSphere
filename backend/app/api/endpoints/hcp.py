@@ -22,7 +22,7 @@ from app.services.hcp_duplicates import (
     describe_match,
     AUTO_MERGE_CONFIDENCES,
 )
-from app.services.ai_scoring_service import get_default_ai_config, call_openai, call_anthropic, _parse_json_response
+from app.services.ai_scoring_service import ai_api_key, get_default_ai_config, call_openai, call_anthropic, _parse_json_response
 
 logger = logging.getLogger(__name__)
 
@@ -121,7 +121,7 @@ def _call_vision_openai(config, image_b64: str, media_type: str) -> dict:
     """Call OpenAI with an image for vision-based extraction."""
     from openai import OpenAI
 
-    client_kwargs = {"api_key": config.api_key}
+    client_kwargs = {"api_key": ai_api_key(config)}
     if config.api_base_url:
         client_kwargs["base_url"] = config.api_base_url
     client = OpenAI(**client_kwargs)
@@ -146,7 +146,7 @@ def _call_vision_anthropic(config, image_b64: str, media_type: str) -> dict:
     """Call Anthropic Claude with an image for vision-based extraction."""
     import anthropic
 
-    client_kwargs = {"api_key": config.api_key}
+    client_kwargs = {"api_key": ai_api_key(config)}
     if config.api_base_url:
         client_kwargs["base_url"] = config.api_base_url
     client = anthropic.Anthropic(**client_kwargs)
@@ -639,14 +639,17 @@ async def extract_cv_fields(
                 ),
             )
 
+        def rules_fallback(reason: str) -> dict:
+            # No usable AI: read the CV with the same rule engine the AI-off
+            # path uses, so the form still fills instead of coming back near-empty.
+            logger.warning(f"CV extraction falling back to rules: {reason}")
+            result = _normalize_extracted(cv_rule_extractor.extract_fields(raw_text))
+            result["extraction_mode"] = "rules"
+            result["ai_fallback_reason"] = reason
+            return with_duplicates(result)
+
         if not config:
-            regex_fields = parsed.get("parsed", {})
-            fallback = _empty_extraction()
-            fallback["specialty"] = regex_fields.get("specialty")
-            fallback["designation"] = regex_fields.get("faculty_positions")
-            fallback["years_of_experience"] = regex_fields.get("years_of_experience")
-            fallback["extraction_mode"] = "rules"
-            return with_duplicates(fallback)
+            return rules_fallback("No default AI configuration is set up.")
 
         if len(raw_text) > CV_TEXT_LIMIT:
             logger.warning(
@@ -662,13 +665,7 @@ async def extract_cv_fields(
                 result = call_openai(config, text_prompt, temperature=EXTRACTION_TEMPERATURE, max_tokens=EXTRACTION_MAX_TOKENS)
         except Exception as e:
             logger.error(f"AI extraction failed: {e}")
-            regex_fields = parsed.get("parsed", {})
-            fallback = _empty_extraction()
-            fallback["specialty"] = regex_fields.get("specialty")
-            fallback["designation"] = regex_fields.get("faculty_positions")
-            fallback["years_of_experience"] = regex_fields.get("years_of_experience")
-            fallback["extraction_mode"] = "rules"
-            return with_duplicates(fallback)
+            return rules_fallback(f"AI extraction failed: {e}")
 
         return with_duplicates({**_normalize_extracted(result), "extraction_mode": "ai"})
 

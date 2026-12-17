@@ -694,6 +694,12 @@ export default function NewHCPPage() {
       // verdict before touching the form.
       setCvHash(fields.cv_hash || '');
       applyDuplicateReport(fields.duplicate_check);
+      // AI was on but could not be used (bad key, provider down): the server
+      // filled the form with the rule engine instead. Say so, so a wrong
+      // AI setup does not go unnoticed.
+      if (fields.ai_fallback_reason) {
+        setError(`AI extraction was unavailable, so fields were filled using rule-based extraction. ${fields.ai_fallback_reason}`);
+      }
       // These come back as arrays of rows, not strings — handled separately below.
       const rowKeys = new Set(Object.keys(ROW_SECTIONS));
       setForm((prev) => {
