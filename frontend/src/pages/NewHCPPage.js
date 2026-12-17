@@ -768,6 +768,11 @@ export default function NewHCPPage() {
   };
 
   // The two reference codes alone are not enough to assess anyone.
+  // Consent letter: required, except on a re-assessment of a record that
+  // already has one on file.
+  const consentOnFile = Boolean(isReassess && existing?.consent_file_path);
+  const consentMissing = !consentOnFile && !consentFile;
+
   const hasFormData =
     Object.entries(form).some(([k, v]) => k !== 'p_code' && k !== 'location_code' && v.trim() !== '') ||
     SECTIONS.some(({ rows }) => rowsHaveData(rows));
@@ -796,6 +801,13 @@ export default function NewHCPPage() {
 
     if (!isReassess && !cvFile && !hasFormData) {
       setError('Please fill in HCP details or upload a CV to proceed.');
+      return;
+    }
+    // A signed consent letter is mandatory. A re-assessment of a record that
+    // already holds one may go ahead without uploading it again.
+    if (consentMissing) {
+      setConsentError('Consent letter is required. Upload the signed consent to continue.');
+      setError('Please upload the signed Consent Letter to proceed.');
       return;
     }
 
@@ -872,11 +884,13 @@ export default function NewHCPPage() {
         try {
           await uploadConsent(hcpId, consentFile);
         } catch (err) {
-          // Never lose the HCP over the consent letter — the record is created
-          // by this point and the letter can be attached again from the profile.
+          // Consent is mandatory, so do not go on to score without it. The
+          // record exists by now; submitting again re-uses it (duplicate guard).
           console.error('Consent upload failed:', err);
-          setError('The HCP was saved, but the consent letter could not be uploaded. '
-            + (err.response?.data?.detail || 'Please attach it again from the profile.'));
+          setError('The HCP was saved, but the consent letter could not be uploaded, so the '
+            + 'assessment was not run. ' + (err.response?.data?.detail || 'Please try again.'));
+          setCurrentStep(-1);
+          return;   // `finally` below clears the loading state
         }
       }
 
@@ -1250,12 +1264,18 @@ export default function NewHCPPage() {
                 this record, so it reads first. */}
             <div className="card" style={{ marginBottom: 16 }}>
               <div className="card-header">
-                <h4><ShieldCheck size={18} style={{ verticalAlign: 'middle', marginRight: 8 }} />Consent Letter</h4>
+                <h4>
+                  <ShieldCheck size={18} style={{ verticalAlign: 'middle', marginRight: 8 }} />Consent Letter
+                  <span style={{ color: 'var(--color-danger)', marginLeft: 4 }} aria-hidden="true">*</span>
+                </h4>
+                <span style={{ fontSize: '0.72rem', fontWeight: 600, color: consentMissing ? 'var(--color-danger)' : 'var(--color-success)' }}>
+                  {consentMissing ? 'Required' : 'Provided'}
+                </span>
               </div>
               <div className="card-body">
                 <p style={{ fontSize: '0.74rem', color: 'var(--color-text-light)', margin: '0 0 8px' }}>
-                  Signed consent from this HCP. Stored with the record; not read or used to
-                  fill the form.
+                  Signed consent from this HCP is required to start the assessment. Stored with
+                  the record; not read or used to fill the form.
                 </p>
                 {isReassess && existing?.consent_file_path && !consentFile && (
                   <AttachedFile
