@@ -791,7 +791,7 @@ def parse_rows(
 # that is already there and is never overwritten by a re-submission.
 MERGEABLE_FIELDS = (
     "full_name", "email", "mobile", "therapeutic_area", "city", "country",
-    "specialty", "medical_registration_no", "hcp_type", "institution",
+    "specialty", "medical_registration_no", "p_code", "location_code", "hcp_type", "institution",
     "affiliations", "years_of_experience", "procedures_per_year",
     "unique_expertise", "faculty_positions", "education", "age_estimate",
     "designation", "key_clinical_interests", "publications",
@@ -963,6 +963,8 @@ def create_hcp(data: HCPCreate, response: Response, db: Session = Depends(get_db
         country=data.country,
         specialty=data.specialty,
         medical_registration_no=data.medical_registration_no,
+        p_code=data.p_code,
+        location_code=data.location_code,
         hcp_type=data.hcp_type or "non_surgeon_doctor",
         institution=data.institution,
         affiliations=data.affiliations,

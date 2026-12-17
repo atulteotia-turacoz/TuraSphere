@@ -69,6 +69,12 @@ class Assessment(Base):
     clinical_trials_data = Column(Text, nullable=True)  # JSON stored as Text
     network_data = Column(Text, nullable=True)  # JSON stored as Text
 
+    # Reviewer rejection. Set by POST /assessments/{id}/reject (a reason is
+    # mandatory) and cleared again by an approval.
+    rejection_reason = Column(Text, nullable=True)
+    rejected_by = Column(Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    rejected_at = Column(DateTime, nullable=True)
+
     created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
     updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow, nullable=False)
 

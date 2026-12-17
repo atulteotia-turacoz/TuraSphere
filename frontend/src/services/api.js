@@ -137,6 +137,10 @@ export const verifyParameterScore = (scoreId) => api.put(`/assessments/parameter
 // request per parameter, which left no audit record of the approval.
 export const approveAssessment = (assessmentId) =>
   api.post(`/assessments/${assessmentId}/approve`);
+export const downloadAssessmentPdf = (hcpId) =>
+  api.get(`/assessments/${hcpId}/report-pdf`, { responseType: 'blob', timeout: 60000 });
+export const rejectAssessment = (assessmentId, reason) =>
+  api.post(`/assessments/${assessmentId}/reject`, { reason });
 // Set one parameter's score by hand. The server re-totals the assessment and
 // re-derives the tier, and returns both — the four judgement-based criteria the
 // rule engine cannot decide have no other way to be settled.

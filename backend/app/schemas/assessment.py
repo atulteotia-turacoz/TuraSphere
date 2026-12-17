@@ -48,6 +48,8 @@ class AssessmentResponse(BaseModel):
     tier: Optional[str] = None
     justification: Optional[str] = None
     confidence_flags: Optional[str] = None
+    rejection_reason: Optional[str] = None
+    rejected_at: Optional[datetime] = None
     created_at: Optional[datetime] = None
 
     model_config = ConfigDict(from_attributes=True)

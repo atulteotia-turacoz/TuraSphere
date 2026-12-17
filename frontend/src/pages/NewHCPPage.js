@@ -419,6 +419,8 @@ export default function NewHCPPage() {
     designation: '',
     years_of_experience: '',
     medical_registration_no: '',
+    p_code: '',
+    location_code: '',
     affiliated_to_government: '',
     key_clinical_interests: '',
     publications: '',
@@ -765,8 +767,9 @@ export default function NewHCPPage() {
     if (fileRef.current) fileRef.current.value = '';
   };
 
+  // The two reference codes alone are not enough to assess anyone.
   const hasFormData =
-    Object.values(form).some((v) => v.trim() !== '') ||
+    Object.entries(form).some(([k, v]) => k !== 'p_code' && k !== 'location_code' && v.trim() !== '') ||
     SECTIONS.some(({ rows }) => rowsHaveData(rows));
 
   // Nothing on this form asks for a current institution or designation any
@@ -812,6 +815,8 @@ export default function NewHCPPage() {
       if (derivedDesignation) payload.designation = derivedDesignation;
       if (form.years_of_experience.trim()) payload.years_of_experience = parseInt(form.years_of_experience, 10);
       if (form.medical_registration_no.trim()) payload.medical_registration_no = form.medical_registration_no.trim();
+      if (form.p_code.trim()) payload.p_code = form.p_code.trim();
+      if (form.location_code.trim()) payload.location_code = form.location_code.trim();
       if (form.affiliated_to_government.trim()) payload.affiliated_to_government = form.affiliated_to_government.trim();
       if (form.key_clinical_interests.trim()) payload.key_clinical_interests = form.key_clinical_interests.trim();
       if (form.unique_expertise.trim()) payload.unique_expertise = form.unique_expertise.trim();
@@ -1009,6 +1014,31 @@ export default function NewHCPPage() {
             <div className="card">
               <div className="card-header">
                 <h4><User size={18} style={{ verticalAlign: 'middle', marginRight: 8 }} />Enter Details</h4>
+                {/* Client reference codes — optional, shown at the top of the PDF report. */}
+                <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+                    <label htmlFor="p_code" style={{ fontSize: '0.72rem', fontWeight: 500, color: 'var(--color-text-secondary)' }}>P-Code</label>
+                    <input
+                      id="p_code"
+                      className="form-control"
+                      style={{ width: 120, padding: '4px 8px', fontSize: '0.82rem' }}
+                      placeholder="P-Code"
+                      value={form.p_code}
+                      onChange={(e) => handleChange('p_code', e.target.value)}
+                    />
+                  </div>
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+                    <label htmlFor="location_code" style={{ fontSize: '0.72rem', fontWeight: 500, color: 'var(--color-text-secondary)' }}>Location Code</label>
+                    <input
+                      id="location_code"
+                      className="form-control"
+                      style={{ width: 120, padding: '4px 8px', fontSize: '0.82rem' }}
+                      placeholder="Location Code"
+                      value={form.location_code}
+                      onChange={(e) => handleChange('location_code', e.target.value)}
+                    />
+                  </div>
+                </div>
               </div>
               <div className="card-body" style={{ display: 'flex', flexDirection: 'column', gap: 11 }}>
                 <p style={{ fontSize: '0.78rem', color: 'var(--color-text-light)', margin: 0 }}>

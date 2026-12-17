@@ -26,6 +26,18 @@ function isStale(row) {
   return Date.now() - new Date(at).getTime() > STALE_MS;
 }
 
+// Assessment timestamp -> local calendar day 'YYYY-MM-DD'. The server sends UTC
+// without a zone marker; add it, or an evening assessment lands on the wrong day.
+function assessedDay(at) {
+  if (!at) return '';
+  let t = String(at).trim().replace(' ', 'T');
+  if (!/[Zz]$|[+-]\d{2}:?\d{2}$/.test(t)) t += 'Z';
+  const d = new Date(t);
+  if (Number.isNaN(d.getTime())) return '';
+  const pad = (n) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+}
+
 function getTierBadge(tier) {
   if (!tier) return <span className="badge badge-non-kol">Not Assessed</span>;
   const cls = tier.toLowerCase().replace(/[\s-]/g, '_');
@@ -66,6 +78,9 @@ function AssessmentsTab() {
   // Data-quality / follow-up filters, kept separate from the tier facet so the
   // two can be combined ("Global KOLs with no CV").
   const [flagFilter, setFlagFilter] = useState('');
+  // Assessment-date range (inclusive), as YYYY-MM-DD from <input type="date">.
+  const [dateFrom, setDateFrom] = useState('');
+  const [dateTo, setDateTo] = useState('');
   const [showInsights, setShowInsights] = useState(true);
 
   useEffect(() => {
@@ -113,6 +128,13 @@ function AssessmentsTab() {
     if (flagFilter === 'no_cv' && r.cv_file_path) return false;
     if (flagFilter === 'no_contact' && (r.email || r.mobile)) return false;
     if (flagFilter === 'stale' && !isStale(r)) return false;
+    if (dateFrom || dateTo) {
+      // Only assessed HCPs have an assessment date to compare.
+      const day = assessedDay(r.assessment?.created_at);
+      if (!day) return false;
+      if (dateFrom && day < dateFrom) return false;
+      if (dateTo && day > dateTo) return false;
+    }
     return true;
   });
 
@@ -135,10 +157,12 @@ function AssessmentsTab() {
 
   // Any change to the query resets paging — otherwise a filter that shrinks the
   // result set leaves you stranded on a page that no longer exists.
-  useEffect(() => { setPage(1); }, [search, tierFilter, specialtyFilter, sortBy, flagFilter]);
+  useEffect(() => { setPage(1); }, [search, tierFilter, specialtyFilter, sortBy, flagFilter, dateFrom, dateTo]);
 
-  const filtersActive = Boolean(q || tierFilter || specialtyFilter || flagFilter);
-  const clearFilters = () => { setSearch(''); setTierFilter(''); setSpecialtyFilter(''); setFlagFilter(''); };
+  const filtersActive = Boolean(q || tierFilter || specialtyFilter || flagFilter || dateFrom || dateTo);
+  const clearFilters = () => {
+    setSearch(''); setTierFilter(''); setSpecialtyFilter(''); setFlagFilter(''); setDateFrom(''); setDateTo('');
+  };
 
   const totalHCPs = hcps.length;
   const assessed = Object.keys(assessmentMap).length;
@@ -225,20 +249,37 @@ function AssessmentsTab() {
   ].filter(c => c.count > 0);
 
   const exportCsv = () => {
-    const head = ['Name', 'Specialty', 'Institution', 'Score', 'Tier', 'Assessed On'];
+    const head = [
+      'Name', 'Specialty', 'Institution', 'P-Code', 'Location Code', 'Affiliated to Government Organisation',
+      'Medical Registration Number', 'Score', 'Out Of', 'Tier', 'Assessed On', 'Status', 'Reason for Rejection',
+    ];
+    const statusLabel = { approved: 'Approved', rejected: 'Rejected', pending: 'Pending' };
+    const yesNo = (v) => {
+      const t = String(v ?? '').trim().toLowerCase();
+      if (!t) return '';
+      if (t === 'yes' || t === 'true' || t === '1') return 'Yes';
+      if (t === 'no' || t === 'false' || t === '0') return 'No';
+      return v;
+    };
     // Quotes doubled and every field wrapped — names and institutions contain
     // commas often enough that anything less corrupts the file.
     const esc = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
     const lines = sorted.map(r => [
       r.full_name, r.specialty, r.institution,
-      r.assessment?.final_score ?? '', (r.assessment?.tier || '').replace(/_/g, ' '),
-      r.assessment?.created_at ? new Date(r.assessment.created_at).toLocaleDateString() : '',
+      r.p_code, r.location_code, yesNo(r.affiliated_to_government), r.medical_registration_no,
+      r.assessment?.final_score ?? '', r.assessment ? (r.assessment.max_score ?? '') : '',
+      (r.assessment?.tier || '').replace(/_/g, ' '),
+      assessedDay(r.assessment?.created_at),
+      r.assessment ? (statusLabel[r.assessment.approval_status] || '') : '',
+      r.assessment?.rejection_reason || '',
     ].map(esc).join(','));
-    const blob = new Blob([[head.map(esc).join(','), ...lines].join('\n')], { type: 'text/csv;charset=utf-8;' });
+    // BOM so Excel reads the file as UTF-8 (names with accents, the en dash).
+    const blob = new Blob(['\uFEFF' + [head.map(esc).join(','), ...lines].join('\n')], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
-    link.download = `kol-assessments-${new Date().toISOString().slice(0, 10)}.csv`;
+    const range = dateFrom || dateTo ? `-${dateFrom || 'start'}-to-${dateTo || 'today'}` : '';
+    link.download = `kol-assessments-${new Date().toISOString().slice(0, 10)}${range}.csv`;
     link.click();
     URL.revokeObjectURL(url);
   };
@@ -438,6 +479,18 @@ function AssessmentsTab() {
           <option value="score_asc">Score: low to high</option>
           <option value="name">Name A–Z</option>
         </select>
+
+        <div className="filter-dates" style={{ display: 'flex', alignItems: 'center', gap: 6 }}
+             title="Filter by assessment date">
+          <label htmlFor="assessed-from" style={{ fontSize: '0.8rem', color: 'var(--color-text-secondary)', whiteSpace: 'nowrap' }}>From</label>
+          <input id="assessed-from" type="date" className="form-control filter-select"
+            value={dateFrom} max={dateTo || undefined}
+            onChange={e => setDateFrom(e.target.value)} />
+          <label htmlFor="assessed-to" style={{ fontSize: '0.8rem', color: 'var(--color-text-secondary)', whiteSpace: 'nowrap' }}>To</label>
+          <input id="assessed-to" type="date" className="form-control filter-select"
+            value={dateTo} min={dateFrom || undefined}
+            onChange={e => setDateTo(e.target.value)} />
+        </div>
 
         <button type="button" className="btn btn-secondary btn-sm" onClick={exportCsv} disabled={sorted.length === 0}>
           <Download size={15} /> Export CSV

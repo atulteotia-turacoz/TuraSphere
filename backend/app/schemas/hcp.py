@@ -13,6 +13,8 @@ class HCPBase(BaseModel):
     country: Optional[str] = None
     specialty: Optional[str] = None
     medical_registration_no: Optional[str] = None
+    p_code: Optional[str] = None
+    location_code: Optional[str] = None
     hcp_type: Optional[str] = "non_surgeon_doctor"
     institution: Optional[str] = None
     affiliations: Optional[str] = None
@@ -43,6 +45,8 @@ class HCPCreate(BaseModel):
     country: Optional[str] = None
     specialty: Optional[str] = None
     medical_registration_no: Optional[str] = None
+    p_code: Optional[str] = None
+    location_code: Optional[str] = None
     hcp_type: Optional[str] = "non_surgeon_doctor"
     institution: Optional[str] = None
     affiliations: Optional[str] = None
@@ -102,6 +106,8 @@ class HCPUpdate(BaseModel):
     country: Optional[str] = None
     specialty: Optional[str] = None
     medical_registration_no: Optional[str] = None
+    p_code: Optional[str] = None
+    location_code: Optional[str] = None
     hcp_type: Optional[str] = None
     institution: Optional[str] = None
     affiliations: Optional[str] = None

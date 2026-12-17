@@ -760,6 +760,75 @@ def get_parameter_scores(
     }
 
 
+@router.get("/{hcp_id}/report-pdf")
+def download_assessment_pdf(
+    hcp_id: int,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """The latest assessment of an HCP as a branded, colour PDF file.
+
+    Carries the approval state: approved (by whom, when), rejected (with the
+    reason), or pending.
+    """
+    from app.services.assessment_pdf import build_assessment_pdf
+
+    hcp = db.query(HCPProfile).filter(HCPProfile.id == hcp_id).first()
+    if not hcp:
+        raise HTTPException(status_code=404, detail="HCP not found")
+    if current_user.role == "user" and hcp.user_id != current_user.id:
+        raise HTTPException(status_code=403, detail="Access denied")
+
+    data = get_parameter_scores(hcp_id, db=db, current_user=current_user)
+    assessment = db.query(Assessment).filter(Assessment.id == data["assessment_id"]).first()
+    params = data["parameter_scores"]
+
+    def user_name(uid):
+        if not uid:
+            return None
+        u = db.query(User).filter(User.id == uid).first()
+        return u.full_name if u else None
+
+    approved = bool(params) and all(p["is_verified"] for p in params) and not assessment.rejection_reason
+    approved_by = approved_at = None
+    if approved:
+        log = (db.query(AuditLog)
+               .filter(AuditLog.assessment_id == assessment.id, AuditLog.action == "assessment_approved")
+               .order_by(AuditLog.created_at.desc()).first())
+        if log:
+            approved_by, approved_at = user_name(log.performed_by), log.created_at
+        else:
+            latest = max((p for p in params if p["verified_at"]), key=lambda p: p["verified_at"], default=None)
+            if latest:
+                approved_by, approved_at = user_name(latest["verified_by"]), latest["verified_at"]
+
+    meta = data.get("scoring_meta") or {}
+    method = (meta.get("scoring_method") or "").replace("_", " ").title()
+    if method and "ai_used" in meta:
+        method += " (AI)" if meta["ai_used"] else " (rules)"
+
+    pdf = build_assessment_pdf({
+        **data,
+        "scoring_mode": method or None,
+        "hcp": {
+            "full_name": hcp.full_name, "specialty": hcp.specialty, "designation": hcp.designation,
+            "institution": hcp.institution, "city": hcp.city, "country": hcp.country,
+            "p_code": hcp.p_code, "location_code": hcp.location_code,
+        },
+        "approved": approved,
+        "approved_by_name": approved_by,
+        "approved_at": approved_at,
+        "rejection_reason": assessment.rejection_reason,
+        "rejected_by_name": user_name(assessment.rejected_by),
+        "rejected_at": assessment.rejected_at,
+    })
+    safe = "".join(ch if ch.isalnum() else "_" for ch in (hcp.full_name or f"hcp_{hcp_id}")).strip("_")
+    return StreamingResponse(
+        io.BytesIO(pdf), media_type="application/pdf",
+        headers={"Content-Disposition": f'attachment; filename="KOL_Assessment_{safe or hcp_id}.pdf"'},
+    )
+
+
 @router.get("/stats")
 def assessment_stats(db: Session = Depends(get_db),
                      current_user: User = Depends(get_current_user)):
@@ -832,10 +901,37 @@ def list_assessments(skip: int = Query(0, ge=0), limit: int = Query(20, ge=1, le
         query = query.filter(Assessment.tier == tier)
     total = query.count()
     assessments = query.order_by(Assessment.created_at.desc()).offset(skip).limit(limit).all()
+    # Approval state for the whole page in one query: approved means every
+    # parameter score is verified (what the Approve button does).
+    verify_counts = {}
+    if assessments:
+        verify_counts = {
+            aid: (total, verified or 0)
+            for aid, total, verified in db.query(
+                AssessmentParameterScore.assessment_id,
+                func.count(AssessmentParameterScore.id),
+                func.sum(func.coalesce(AssessmentParameterScore.is_verified, 0)),
+            ).filter(AssessmentParameterScore.assessment_id.in_([a.id for a in assessments]))
+             .group_by(AssessmentParameterScore.assessment_id).all()
+        }
     result = []
+    scale_by_owner = {}   # the "out of" figure is per account; compute it once each
     for a in assessments:
         hcp = db.query(HCPProfile).filter(HCPProfile.id == a.hcp_id).first()
+        owner = hcp.user_id if hcp else None
+        if owner not in scale_by_owner:
+            scale_by_owner[owner] = full_scale(db, owner)
+        total, verified = verify_counts.get(a.id, (0, 0))
+        if a.rejection_reason:
+            approval_status = "rejected"
+        elif total and int(verified) >= total:
+            approval_status = "approved"
+        else:
+            approval_status = "pending"
         result.append({
+            "approval_status": approval_status,
+            "max_score": scale_by_owner[owner],
+            "rejection_reason": a.rejection_reason,
             "id": a.id,
             "hcp_id": a.hcp_id,
             "hcp_name": hcp.full_name if hcp else "",
@@ -1036,6 +1132,59 @@ def verify_parameter_score(
     }
 
 
+class RejectInput(BaseModel):
+    reason: str
+
+
+@router.post("/{assessment_id}/reject")
+def reject_assessment(
+    assessment_id: int,
+    data: RejectInput,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Reject the assessment with a mandatory reason, and audit it.
+
+    A rejection withdraws any approval: the parameter scores go back to
+    unverified, so the page cannot show an assessment as both approved and
+    rejected.
+    """
+    reason = (data.reason or "").strip()
+    if not reason:
+        raise HTTPException(status_code=400, detail="Reason for rejection is required.")
+    assessment = db.query(Assessment).filter(Assessment.id == assessment_id).first()
+    if not assessment:
+        raise HTTPException(status_code=404, detail="Assessment not found")
+    hcp = db.query(HCPProfile).filter(HCPProfile.id == assessment.hcp_id).first()
+    if current_user.role == "user" and hcp and hcp.user_id != current_user.id:
+        raise HTTPException(status_code=403, detail="Access denied")
+
+    scores = db.query(AssessmentParameterScore).filter(
+        AssessmentParameterScore.assessment_id == assessment_id
+    ).all()
+    for s in scores:
+        s.is_verified = False
+        s.verified_by = None
+        s.verified_at = None
+
+    now = datetime.utcnow()
+    assessment.rejection_reason = reason
+    assessment.rejected_by = current_user.id
+    assessment.rejected_at = now
+    db.add(AuditLog(
+        assessment_id=assessment.id,
+        action="assessment_rejected",
+        details=f"Assessment rejected. Reason: {reason}",
+        performed_by=current_user.id,
+    ))
+    db.commit()
+    return {
+        "assessment_id": assessment.id,
+        "rejection_reason": reason,
+        "rejected_at": now.isoformat() + "Z",
+    }
+
+
 @router.post("/{assessment_id}/approve")
 def approve_assessment(
     assessment_id: int,
@@ -1077,6 +1226,11 @@ def approve_assessment(
             s.verified_by = current_user.id
             s.verified_at = now
             newly += 1
+
+    # Approving overrides an earlier rejection.
+    assessment.rejection_reason = None
+    assessment.rejected_by = None
+    assessment.rejected_at = None
 
     db.add(AuditLog(
         assessment_id=assessment.id,

@@ -378,6 +378,21 @@ def on_startup():
         except Exception as e:
             print(f"[assessment_parameters.score_group migration] skipped: {e}")
 
+        # ── Assessments: reviewer rejection ──
+        try:
+            insp = inspect(engine)
+            if "assessments" in insp.get_table_names():
+                cols = {c["name"] for c in insp.get_columns("assessments")}
+                with engine.begin() as conn:
+                    if "rejection_reason" not in cols:
+                        conn.execute(text("ALTER TABLE assessments ADD COLUMN rejection_reason TEXT NULL"))
+                    if "rejected_by" not in cols:
+                        conn.execute(text("ALTER TABLE assessments ADD COLUMN rejected_by INT NULL"))
+                    if "rejected_at" not in cols:
+                        conn.execute(text("ALTER TABLE assessments ADD COLUMN rejected_at DATETIME NULL"))
+        except Exception as e:
+            print(f"[assessments.rejection migration] skipped: {e}")
+
         # ── Integrations: per-account keys (owner_user_id NULL = platform) ──
         # `web_search_usage` itself is created by create_all above.
         for _table in ("web_search_configurations", "google_scholar_configurations"):
@@ -436,6 +451,11 @@ def on_startup():
                     # auto-filled from an uploaded CV). email already existed.
                     if "mobile" not in cols:
                         conn.execute(text("ALTER TABLE hcp_profiles ADD COLUMN mobile VARCHAR(50) NULL"))
+                    # Client reference codes (optional) from the New Assessment form.
+                    if "p_code" not in cols:
+                        conn.execute(text("ALTER TABLE hcp_profiles ADD COLUMN p_code VARCHAR(100) NULL"))
+                    if "location_code" not in cols:
+                        conn.execute(text("ALTER TABLE hcp_profiles ADD COLUMN location_code VARCHAR(100) NULL"))
                     if "consent_file_path" not in cols:
                         conn.execute(text("ALTER TABLE hcp_profiles ADD COLUMN consent_file_path VARCHAR(512) NULL"))
                     if "consent_uploaded_at" not in cols:

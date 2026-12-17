@@ -4,9 +4,9 @@ import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContaine
 import {
   AlertCircle, ArrowLeft, Download, FileText, ChevronDown, ChevronUp, Home,
   Cpu, Database, FlaskConical, BookOpen, ExternalLink, CheckCircle, ShieldCheck, ShieldAlert,
-  Stethoscope, Globe, GraduationCap, UserCheck, Pencil, Save, X, RefreshCw,
+  Stethoscope, Globe, GraduationCap, UserCheck, Pencil, Save, X, RefreshCw, XCircle,
 } from 'lucide-react';
-import { getAssessment, getHCP, exportCSV, getAudit, getParameterScores, overrideParameterScore, approveAssessment } from '../services/api';
+import { getAssessment, getHCP, exportCSV, getAudit, getParameterScores, overrideParameterScore, approveAssessment, rejectAssessment, downloadAssessmentPdf } from '../services/api';
 
 const BAR_COLORS = [
   'var(--color-primary)', 'var(--color-violet)', 'var(--color-info)', 'var(--color-accent)', 'var(--color-success)',
@@ -57,6 +57,7 @@ const AUDIT_ACTIONS = {
   // approved".
   reassessment: 'Re-assessment',
   assessment_approved: 'Assessment approved',
+  assessment_rejected: 'Assessment rejected',
   hcp_updated: 'Profile edited',
   // Why there is no second record for this HCP: a re-submitted CV (or a form
   // submission) was recognised as someone already on file.
@@ -242,6 +243,12 @@ export default function ResultsPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [approving, setApproving] = useState(false);
+  // Reject: the reason box opens under the status bar, and the reason is
+  // mandatory before the rejection can be submitted.
+  const [rejectOpen, setRejectOpen] = useState(false);
+  const [rejectReason, setRejectReason] = useState('');
+  const [rejectError, setRejectError] = useState('');
+  const [rejecting, setRejecting] = useState(false);
   // Inline per-parameter editing. `editing` holds the row id being edited so
   // only one is open at a time.
   const [editing, setEditing] = useState(null);
@@ -364,101 +371,27 @@ export default function ResultsPage() {
     }
   };
 
-  // Renders the whole assessment as a print-ready A4 page in a new tab and fires
-  // the browser's print dialog — "Save as PDF" from there. No PDF lib needed.
-  const handleDownloadPDF = () => {
-    if (!paramScores?.parameter_scores) return;
-
-    const groups = {};
-    paramScores.parameter_scores.forEach((ps) => {
-      const cat = ps.parameter_category || 'Uncategorized';
-      if (!groups[cat]) groups[cat] = [];
-      groups[cat].push(ps);
-    });
-
-    let grandMax = 0;
-    let grandScore = 0;
-    paramScores.parameter_scores.forEach((ps) => {
-      grandScore += ps.score || 0;
-      grandMax += ps.max_score || 0;
-    });
-    // Tiers in a score group are capped together; the backend sends the capped figures.
-    if (paramScores.max_possible) grandMax = paramScores.max_possible;
-
-    const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-    const tier = (assessment?.tier || '').replace(/_/g, ' ');
-    const finalScore = (assessment?.final_score ?? grandScore).toFixed(1);
-    const allVerified = paramScores.parameter_scores.every((ps) => ps.is_verified);
-
-    let categoryHtml = '';
-    Object.entries(groups).forEach(([category, scores]) => {
-      const capped = paramScores.category_totals?.[category];
-      const catScore = capped ? capped.score : scores.reduce((s, p) => s + (p.score || 0), 0);
-      const catMax = capped ? capped.max : scores.reduce((s, p) => s + (p.max_score || 0), 0);
-      categoryHtml += `
-        <tr class="cat-row"><td colspan="4"><strong>${esc(category)}</strong> — ${catScore.toFixed(1)} / ${catMax}</td></tr>
-        ${scores.map((ps) => `
-          <tr class="${(ps.score || 0) > 0 ? 'scored' : ''}">
-            <td>${esc(ps.parameter_name)} <div class="code">${esc(ps.parameter_code || '')}</div></td>
-            <td class="num">${ps.score.toFixed(1)} / ${ps.max_score}</td>
-            <td>${esc(ps.scoring_source || '')}</td>
-            <td>${esc(ps.justification || '')}</td>
-          </tr>
-        `).join('')}
-      `;
-    });
-
-    const html = `<!doctype html>
-<html><head><meta charset="utf-8"><title>KOL Assessment — ${esc(hcp?.full_name || 'HCP')}</title>
-<style>
-  @page { size: A4; margin: 16mm; }
-  body { font-family: -apple-system, Arial, sans-serif; color: var(--color-text); font-size: 12px; }
-  h1 { font-size: 20px; margin: 0 0 4px; }
-  h2 { font-size: 14px; margin: 20px 0 8px; border-bottom: 2px solid var(--color-primary); padding-bottom: 4px; }
-  .meta { color: var(--color-text-secondary); margin-bottom: 12px; }
-  .summary { display: flex; gap: 14px; margin: 14px 0 20px; flex-wrap: wrap; }
-  .summary-item { border: 1px solid var(--color-border); padding: 8px 14px; border-radius: 8px; }
-  .summary-item .label { font-size: 10px; color: var(--color-text-secondary); text-transform: uppercase; }
-  .summary-item .value { font-size: 16px; font-weight: 700; color: var(--color-primary); }
-  table { width: 100%; border-collapse: collapse; margin-top: 6px; }
-  th, td { border: 1px solid var(--color-border); padding: 6px 8px; text-align: left; vertical-align: top; font-size: 11px; }
-  th { background: var(--color-bg); font-weight: 600; }
-  .cat-row td { background: var(--color-primary-bg); color: var(--color-primary-dark); }
-  tr.scored td { background: var(--color-success-bg); }
-  tr.scored td:first-child { border-left: 3px solid var(--color-success); }
-  @media print { tr.scored td { background: var(--color-success-bg) !important; -webkit-print-color-adjust: exact; print-color-adjust: exact; } .cat-row td { background: var(--color-primary-bg) !important; -webkit-print-color-adjust: exact; print-color-adjust: exact; } }
-  .num { text-align: right; font-weight: 600; white-space: nowrap; }
-  .code { font-size: 9px; color: var(--color-text-light); }
-  .status { display: inline-block; padding: 3px 10px; border-radius: 10px; font-weight: 600; font-size: 11px; }
-  .status.approved { background: var(--color-success-bg); color: var(--color-success); }
-  .status.notverified { background: var(--color-warning-bg); color: var(--color-warning-text); }
-</style></head><body>
-  <h1>KOL Assessment Results</h1>
-  <div class="meta">
-    <strong>${esc(hcp?.full_name || '')}</strong>${hcp?.specialty ? ' — ' + esc(hcp.specialty) : ''}${hcp?.institution ? ' | ' + esc(hcp.institution) : ''}
-  </div>
-  <div class="summary">
-    <div class="summary-item"><div class="label">Final Score</div><div class="value">${finalScore} / ${grandMax}</div></div>
-    <div class="summary-item"><div class="label">Tier</div><div class="value">${esc(tier || 'N/A')}</div></div>
-    <div class="summary-item"><div class="label">Parameters</div><div class="value">${paramScores.parameter_scores.length}</div></div>
-    <div class="summary-item"><div class="label">Status</div><div class="value"><span class="status ${allVerified ? 'approved' : 'notverified'}">${allVerified ? 'Approved' : 'Not Approved'}</span></div></div>
-  </div>
-
-  <h2>Detailed Parameter Scores</h2>
-  <table>
-    <thead><tr><th>Parameter</th><th class="num">Score</th><th>Source</th><th>Justification</th></tr></thead>
-    <tbody>${categoryHtml}</tbody>
-  </table>
-
-  ${assessment?.justification ? `<h2>Summary</h2><p>${esc(assessment.justification)}</p>` : ''}
-
-  <script>window.onload = () => { setTimeout(() => { window.print(); }, 300); };<\u002Fscript>
-</body></html>`;
-
-    const win = window.open('', '_blank');
-    if (!win) { alert('Please allow pop-ups to download PDF.'); return; }
-    win.document.write(html);
-    win.document.close();
+  // A real PDF file, built by the server with the brand colours and the
+  // approval state (approved / rejected with reason / pending).
+  const [downloadingPdf, setDownloadingPdf] = useState(false);
+  const handleDownloadPDF = async () => {
+    setDownloadingPdf(true);
+    try {
+      const res = await downloadAssessmentPdf(id);
+      const url = window.URL.createObjectURL(new Blob([res.data], { type: 'application/pdf' }));
+      const safe = (hcp?.full_name || `hcp_${id}`).replace(/[^A-Za-z0-9]+/g, '_').replace(/^_+|_+$/g, '');
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `KOL_Assessment_${safe || id}.pdf`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      window.URL.revokeObjectURL(url);
+    } catch {
+      alert('Failed to download PDF.');
+    } finally {
+      setDownloadingPdf(false);
+    }
   };
 
   // Approving the assessment = verifying every parameter score in one go. The
@@ -473,6 +406,7 @@ export default function ResultsPage() {
       // unlike `verify`, it writes an audit entry recording who approved and when.
       const assessmentId = paramScores.assessment_id || assessment?.assessment_id || assessment?.id;
       await approveAssessment(assessmentId);
+      setAssessment((prev) => prev && ({ ...prev, rejection_reason: null, rejected_at: null }));
       const stamp = new Date().toISOString();
       setParamScores((prev) => prev && ({
         ...prev,
@@ -485,6 +419,37 @@ export default function ResultsPage() {
       alert(e.response?.data?.detail || 'Failed to approve assessment.');
     } finally {
       setApproving(false);
+    }
+  };
+
+  const handleReject = async () => {
+    const reason = rejectReason.trim();
+    if (!reason) {
+      setRejectError('Reason for rejection is required.');
+      return;
+    }
+    setRejecting(true);
+    setRejectError('');
+    try {
+      const assessmentId = paramScores?.assessment_id || assessment?.assessment_id || assessment?.id;
+      const res = await rejectAssessment(assessmentId, reason);
+      setAssessment((prev) => prev && ({
+        ...prev,
+        rejection_reason: res.data?.rejection_reason || reason,
+        rejected_at: res.data?.rejected_at || new Date().toISOString(),
+      }));
+      // A rejection withdraws any approval on the server; mirror that here.
+      setParamScores((prev) => prev && ({
+        ...prev,
+        parameter_scores: prev.parameter_scores.map((ps) => ({ ...ps, is_verified: false, verified_at: null })),
+      }));
+      setRejectOpen(false);
+      setRejectReason('');
+      if (showAudit) loadAudit();
+    } catch (e) {
+      setRejectError(e.response?.data?.detail || 'Failed to reject assessment.');
+    } finally {
+      setRejecting(false);
     }
   };
 
@@ -561,6 +526,21 @@ export default function ResultsPage() {
             <div className="score-meter-label">out of {maxPossible}</div>
           </div>
         </div>
+        {(hcp?.p_code || hcp?.location_code) && (
+          <div style={{ display: 'flex', gap: 8, justifyContent: 'center', flexWrap: 'wrap', marginBottom: 8 }}>
+            {[['P-Code', hcp.p_code], ['Location Code', hcp.location_code]]
+              .filter(([, v]) => v)
+              .map(([label, v]) => (
+                <span key={label} style={{
+                  fontSize: '0.8rem', padding: '3px 12px', borderRadius: 999,
+                  background: 'var(--color-surface)', color: 'var(--color-primary-dark)',
+                  border: '1px solid var(--color-border)',
+                }}>
+                  <span style={{ color: 'var(--color-text-secondary)' }}>{label}:</span> <strong>{v}</strong>
+                </span>
+              ))}
+          </div>
+        )}
         <h2>{hcp?.full_name || 'HCP'}</h2>
         <div style={{ margin: '12px 0' }}>
           <span className={`badge ${getTierBadgeClass(assessment.tier)}`} style={{ fontSize: '1rem', padding: '6px 20px' }}>
@@ -800,19 +780,32 @@ export default function ResultsPage() {
         // for them — a deliberate 0 counts as a decision and clears the flag.
         const pending = paramScores.parameter_scores.filter(needsReview);
         const blocked = pending.length > 0;
+        const rejected = Boolean(assessment?.rejection_reason);
+        const tone = rejected
+          ? { bg: 'var(--color-error-bg)', border: 'var(--color-danger)', text: 'var(--color-danger)' }
+          : allVerified
+            ? { bg: 'var(--color-success-bg)', border: 'var(--color-success-bg)', text: 'var(--color-success)' }
+            : { bg: 'var(--color-warning-bg)', border: 'var(--color-warning)', text: 'var(--color-warning-text)' };
         return (
+          <div style={{ marginBottom: '16px' }}>
           <div style={{
             display: 'flex', alignItems: 'center', justifyContent: 'space-between',
-            gap: 12, padding: '14px 18px', marginBottom: '16px', flexWrap: 'wrap',
-            background: allVerified ? 'var(--color-success-bg)' : 'var(--color-warning-bg)',
-            border: `1px solid ${allVerified ? 'var(--color-success-bg)' : 'var(--color-warning)'}`,
+            gap: 12, padding: '14px 18px', flexWrap: 'wrap',
+            background: tone.bg,
+            border: `1px solid ${tone.border}`,
             borderRadius: 10,
           }}>
             <div style={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontWeight: 600, color: allVerified ? 'var(--color-success)' : 'var(--color-warning-text)' }}>
-                {allVerified ? <ShieldCheck size={18} /> : <ShieldAlert size={18} />}
-                Status: {allVerified ? 'Approved' : 'Not Approved'}
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontWeight: 600, color: tone.text }}>
+                {rejected ? <XCircle size={18} /> : allVerified ? <ShieldCheck size={18} /> : <ShieldAlert size={18} />}
+                Status: {rejected ? 'Rejected' : allVerified ? 'Approved' : 'Not Approved'}
               </div>
+              {rejected && (
+                <span style={{ fontSize: '0.85rem', color: 'var(--color-text-secondary)' }}>
+                  <strong>Reason for rejection:</strong> {assessment.rejection_reason}
+                  {assessment.rejected_at && ` (${fmtServerTime(assessment.rejected_at)})`}
+                </span>
+              )}
               {blocked && (
                 <span style={{ fontSize: '0.8rem', color: 'var(--color-warning-text)' }}>
                   {pending.length} {pending.length === 1 ? 'criterion needs' : 'criteria need'} your score —
@@ -820,6 +813,7 @@ export default function ResultsPage() {
                 </span>
               )}
             </div>
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
             <button
               className="btn btn-primary"
               onClick={handleApproveAll}
@@ -828,6 +822,51 @@ export default function ResultsPage() {
             >
               <CheckCircle size={16} /> {approving ? 'Approving...' : allVerified ? 'Approved' : 'Approve'}
             </button>
+            <button
+              className="btn btn-danger"
+              onClick={() => { setRejectOpen(true); setRejectError(''); }}
+              disabled={rejecting || rejected || rejectOpen}
+            >
+              <XCircle size={16} /> {rejected ? 'Rejected' : 'Reject'}
+            </button>
+            </div>
+          </div>
+          {rejectOpen && (
+            <div style={{
+              marginTop: 10, padding: '14px 18px', borderRadius: 10,
+              border: '1px solid var(--color-danger)', background: 'var(--color-surface)',
+            }}>
+              <label htmlFor="reject-reason" style={{ display: 'block', fontWeight: 600, marginBottom: 6 }}>
+                Reason for rejection <span style={{ color: 'var(--color-danger)' }}>*</span>
+              </label>
+              <textarea
+                id="reject-reason"
+                className="form-input"
+                rows={3}
+                required
+                autoFocus
+                value={rejectReason}
+                onChange={(e) => { setRejectReason(e.target.value); if (rejectError) setRejectError(''); }}
+                placeholder="Explain why this assessment is rejected"
+                style={{ width: '100%', resize: 'vertical' }}
+              />
+              {rejectError && (
+                <div style={{ color: 'var(--color-danger)', fontSize: '0.82rem', marginTop: 4 }}>{rejectError}</div>
+              )}
+              <div style={{ display: 'flex', gap: 8, marginTop: 10, justifyContent: 'flex-end' }}>
+                <button className="btn btn-outline" onClick={() => { setRejectOpen(false); setRejectReason(''); setRejectError(''); }} disabled={rejecting}>
+                  Cancel
+                </button>
+                <button
+                  className="btn btn-danger"
+                  onClick={handleReject}
+                  disabled={rejecting || !rejectReason.trim()}
+                >
+                  <XCircle size={16} /> {rejecting ? 'Rejecting...' : 'Confirm Reject'}
+                </button>
+              </div>
+            </div>
+          )}
           </div>
         );
       })()}
@@ -837,8 +876,8 @@ export default function ResultsPage() {
         <button className="btn btn-primary" onClick={handleExport}>
           <Download size={16} /> Download CSV
         </button>
-        <button className="btn btn-primary" onClick={handleDownloadPDF}>
-          <Download size={16} /> Download PDF
+        <button className="btn btn-primary" onClick={handleDownloadPDF} disabled={downloadingPdf}>
+          <Download size={16} /> {downloadingPdf ? 'Preparing PDF...' : 'Download PDF'}
         </button>
         <button className="btn btn-outline" onClick={handleAudit}>
           <FileText size={16} /> {showAudit ? 'Hide' : 'View'} Audit Trail

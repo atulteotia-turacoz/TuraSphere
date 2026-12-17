@@ -32,6 +32,9 @@ class HCPProfile(Base):
     country = Column(String(100), nullable=True)
     specialty = Column(String(255), nullable=True)
     medical_registration_no = Column(String(100), nullable=True)
+    # Client reference codes, entered on the New Assessment form (optional).
+    p_code = Column(String(100), nullable=True)
+    location_code = Column(String(100), nullable=True)
     hcp_type = Column(String(100), nullable=True)
     institution = Column(String(255), nullable=True)
     affiliations = Column(Text, nullable=True)
