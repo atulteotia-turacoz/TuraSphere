@@ -4,8 +4,8 @@ import {
   ClipboardCheck, Plus, Eye, Search, Award, Users, TrendingUp,
   LinkIcon, Trash2, ToggleLeft, ToggleRight, CheckCircle,
   Loader, ExternalLink, FileText, Brain, AlertCircle, XCircle,
-  User, Building2, Star, ArrowRight, Calendar, Link2, X, Download, UserSearch,
-  MapPin, Clock, Mail,
+  User, Building2, Star, ArrowRight, Calendar, Link2, X, Download,
+  MapPin, Clock,
 } from 'lucide-react';
 import Pagination from '../components/Pagination';
 import FindKOLsTab from './FindKOLsTab';
@@ -1067,11 +1067,17 @@ function FormLinksTab({ onCountChange }) {
 
 // ─── Main Page ───────────────────────────────────────────
 const TAB_KEYS = ['assessments', 'find-kols', 'form-links', 'dr-comms'];
+const TAB_TITLES = {
+  assessments: 'KOL Assessment',
+  'find-kols': 'Find New KOLs',
+  'form-links': 'KOL Assessment Forms',
+  'dr-comms': 'KOL Database',
+};
 
 export default function AssessmentsListPage() {
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
-  const [pendingCount, setPendingCount] = useState(0);
+  const [, setPendingCount] = useState(0);
   const [showFormLink, setShowFormLink] = useState(true);
   const [showFindKOLs, setShowFindKOLs] = useState(true);
 
@@ -1132,9 +1138,11 @@ export default function AssessmentsListPage() {
 
   return (
     <div className="page container">
+      {/* The tab row moved into the sidebar (KOL → four sub-items); the page
+          title names the one that is open. Routes are unchanged. */}
       <div className="page-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
         <div>
-          <h1 className="sr-only">Assessments</h1>
+          <h1 className="sr-only">{TAB_TITLES[activeTab]}</h1>
           <p style={{ color: 'var(--color-text-secondary)' }}>Manage HCP profiles and KOL assessments</p>
         </div>
         {activeTab === 'assessments' && (
@@ -1144,44 +1152,9 @@ export default function AssessmentsListPage() {
         )}
       </div>
 
-      {/* Tabs */}
-      <div style={{ display: 'flex', gap: 0, marginBottom: 24, borderBottom: '2px solid var(--color-border)' }}>
-        {[
-          { key: 'assessments', label: 'Assessments', icon: ClipboardCheck, badge: 0 },
-          ...(showFindKOLs ? [{ key: 'find-kols', label: 'Find KOLs', icon: UserSearch, badge: 0 }] : []),
-          ...(showFormLink ? [{ key: 'form-links', label: 'Form Link', icon: LinkIcon, badge: pendingCount }] : []),
-          { key: 'dr-comms', label: 'Dr Communications', icon: Mail, badge: 0 },
-        ].map(tab => {
-          const Icon = tab.icon;
-          const isActive = activeTab === tab.key;
-          return (
-            <button key={tab.key} onClick={() => setActiveTab(tab.key)}
-              style={{
-                display: 'flex', alignItems: 'center', gap: 6, padding: '10px 20px',
-                border: 'none', background: 'none', cursor: 'pointer',
-                fontWeight: isActive ? 600 : 400, fontSize: '0.95rem',
-                color: isActive ? 'var(--color-primary)' : 'var(--color-text-secondary)',
-                borderBottom: isActive ? '2px solid var(--color-primary)' : '2px solid transparent',
-                marginBottom: '-2px', transition: 'all 0.15s ease',
-              }}>
-              <Icon size={16} /> {tab.label}
-              {tab.badge > 0 && (
-                <span style={{
-                  display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
-                  minWidth: 20, height: 20, padding: '0 6px', borderRadius: 10,
-                  fontSize: '0.7rem', fontWeight: 700, background: 'var(--color-error)', color: 'var(--color-text-inverse)', marginLeft: 4,
-                }}>
-                  {tab.badge}
-                </span>
-              )}
-            </button>
-          );
-        })}
-      </div>
-
       {activeTab === 'assessments' && <AssessmentsTab />}
       {activeTab === 'find-kols' && showFindKOLs && <FindKOLsTab />}
-      {activeTab === 'form-links' && <FormLinksTab onCountChange={refreshPendingCount} />}
+      {activeTab === 'form-links' && showFormLink && <FormLinksTab onCountChange={refreshPendingCount} />}
       {activeTab === 'dr-comms' && <DrCommunicationsTab />}
     </div>
   );

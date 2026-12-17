@@ -21,6 +21,14 @@ const LABELS = {
   edit: 'Edit',
 };
 
+// The KOL page's tabs are sidebar items under KOL; the trail names the one open.
+const KOL_TITLES = {
+  'dr-comms': 'KOL Database',
+  assessments: 'KOL Assessment',
+  'form-links': 'KOL Assessment Forms',
+  'find-kols': 'Find New KOLs',
+};
+
 // Segments that are an id rather than a place — shown as "#12", never linked.
 const isId = (seg) => /^\d+$/.test(seg);
 
@@ -31,15 +39,23 @@ function labelFor(seg) {
 }
 
 export default function Breadcrumbs() {
-  const { pathname } = useLocation();
+  const { pathname, search } = useLocation();
   const segments = pathname.split('/').filter(Boolean);
 
-  const crumbs = segments.map((seg, i) => ({
+  let crumbs = segments.map((seg, i) => ({
     label: labelFor(seg),
     // An id segment on its own is not a navigable page.
     to: isId(seg) ? null : '/' + segments.slice(0, i + 1).join('/'),
     last: i === segments.length - 1,
   }));
+
+  if (pathname === '/assessments') {
+    const tab = new URLSearchParams(search).get('tab');
+    crumbs = [
+      { label: 'KOL', to: null, last: false },
+      { label: KOL_TITLES[tab] || KOL_TITLES.assessments, to: null, last: true },
+    ];
+  }
 
   return (
     <nav className="breadcrumbs" aria-label="Breadcrumb">
@@ -49,10 +65,12 @@ export default function Breadcrumbs() {
       {crumbs.map((c, i) => (
         <React.Fragment key={`${c.label}-${i}`}>
           <ChevronRight size={13} className="breadcrumb-sep" aria-hidden="true" />
-          {c.last || !c.to ? (
-            <span className="breadcrumb-current" aria-current={c.last ? 'page' : undefined}>
+          {c.last ? (
+            <span className="breadcrumb-current" aria-current="page">
               {c.label}
             </span>
+          ) : !c.to ? (
+            <span className="breadcrumb-trail">{c.label}</span>
           ) : (
             <Link to={c.to} className="breadcrumb-link">{c.label}</Link>
           )}

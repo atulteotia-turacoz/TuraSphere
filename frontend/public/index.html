@@ -6,8 +6,8 @@
     <!-- .ico kept as the fallback for browsers that ignore SVG icons. -->
     <link rel="alternate icon" href="%PUBLIC_URL%/favicon.ico" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <meta name="theme-color" media="(prefers-color-scheme: light)" content="#FAFAF7" />
-    <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#0E0E0C" />
+    <meta name="theme-color" media="(prefers-color-scheme: light)" content="#F6F4EF" />
+    <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#1A1A1A" />
     <meta
       name="description"
       content="Web site created using create-react-app"
@@ -15,15 +15,6 @@
     <!-- iOS ignores SVG here and needs a real PNG, otherwise a home-screen
          shortcut falls back to a screenshot of the page. -->
     <link rel="apple-touch-icon" sizes="180x180" href="%PUBLIC_URL%/apple-touch-icon.png" />
-    <!-- Montserrat, matching the Turacoz Vista portal. --font-sans previously
-         asked for Inter but nothing ever loaded it, so every screen silently
-         fell back to the system font. -->
-    <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link
-      href="https://fonts.googleapis.com/css2?family=Montserrat:ital,wght@0,300;0,400;0,500;0,600;0,700;0,800;1,400&family=Quicksand:wght@500;600;700&display=swap"
-      rel="stylesheet"
-    />
     <!-- Paint the correct background before React mounts, so a dark-theme user
          does not get a white flash on every page load. -->
     <script>

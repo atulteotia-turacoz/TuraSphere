@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import {
   Search, Upload, Plus, Mail, Send, X, Phone, MessageCircle, StickyNote, FileText, Loader,
-  AlertCircle, CheckCircle, Trash2, Edit3, Users, ArrowDownLeft, ArrowUpRight, MapPin, Newspaper,
+  AlertCircle, CheckCircle, Trash2, Edit3, ArrowDownLeft, ArrowUpRight, MapPin, Newspaper,
   BellOff, Eye, RotateCw, Paperclip, Image as ImageIcon, History, Download,
 } from 'lucide-react';
 import Pagination from '../components/Pagination';
@@ -1081,7 +1081,7 @@ export default function DrCommunicationsTab() {
       <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap', marginBottom: 14 }}>
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
           <div style={{ position: 'relative' }}>
-            <input className="form-control" placeholder="Search name, email, phone, remark" value={search} onChange={e => setSearch(e.target.value)} style={{ width: 280, paddingLeft: 34 }} />
+            <input className="form-control" placeholder="Search name, email, phone, remark" value={search} onChange={e => setSearch(e.target.value)} style={{ width: 380, maxWidth: '100%', paddingLeft: 34 }} />
             <Search size={15} style={{ position: 'absolute', left: 11, top: '50%', transform: 'translateY(-50%)', color: 'var(--color-text-light)' }} />
           </div>
           <select className="form-control" value={region} onChange={e => setRegion(e.target.value)} style={{ width: 180 }}>
@@ -1090,12 +1090,12 @@ export default function DrCommunicationsTab() {
           </select>
         </div>
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-          <button className="btn btn-outline" onClick={() => setModal('log')}><History size={15} /> Email log</button>
-          <button className="btn btn-outline" onClick={() => setModal('templates')}><FileText size={15} /> Email templates ({templates.length})</button>
-          <button className="btn btn-outline" onClick={() => setModal('import')}><Upload size={15} /> Import</button>
-          <button className="btn btn-outline" onClick={() => setModal('export')} disabled={!contacts.length}><Download size={15} /> Export</button>
-          <button className="btn btn-outline" onClick={() => setModal('add')}><Plus size={15} /> Add doctor</button>
-          <button className="btn btn-primary" disabled={!bulkTargets.length} onClick={() => setModal({ compose: bulkTargets })}
+          <button className="btn btn-sm btn-outline" onClick={() => setModal('log')}><History size={15} /> Email log</button>
+          <button className="btn btn-sm btn-outline" onClick={() => setModal('templates')}><FileText size={15} /> Email templates ({templates.length})</button>
+          <button className="btn btn-sm btn-outline" onClick={() => setModal('import')}><Upload size={15} /> Import</button>
+          <button className="btn btn-sm btn-outline" onClick={() => setModal('export')} disabled={!contacts.length}><Download size={15} /> Export</button>
+          <button className="btn btn-sm btn-primary" onClick={() => setModal('add')}><Plus size={15} /> Add doctor</button>
+          <button className="btn btn-sm btn-outline" disabled={!bulkTargets.length} onClick={() => setModal({ compose: bulkTargets })}
             title={selected.size ? 'Send to the selected doctors' : 'Send to every doctor in the current list'}>
             <Send size={15} /> {selected.size ? `Email selected (${selected.size})` : `Email all shown (${rows.length})`}
           </button>
@@ -1108,10 +1108,8 @@ export default function DrCommunicationsTab() {
           const on = status === k;
           return (
             <button key={k || 'all'} type="button" onClick={() => setStatus(k)}
-              style={{ display: 'inline-flex', alignItems: 'center', gap: 8, padding: '6px 12px', borderRadius: 999, cursor: 'pointer', fontSize: '0.85rem',
-                fontWeight: on ? 600 : 500, border: `1.5px solid ${on ? 'var(--color-primary)' : 'var(--color-border)'}`,
-                background: on ? 'var(--color-primary-bg)' : 'var(--color-surface)', color: 'var(--color-text)' }}>
-              {label} <span style={{ fontWeight: 700 }}>{n || 0}</span>
+              className={`chip-btn${on ? ' is-on' : ''}`} aria-pressed={on}>
+              {label} <span className="chip-count">{n || 0}</span>
             </button>
           );
         })}
@@ -1127,10 +1125,10 @@ export default function DrCommunicationsTab() {
 
       {/* Table */}
       {contacts.length === 0 ? (
-        <div className="card" style={{ padding: '56px 24px', textAlign: 'center' }}>
-          <Users size={30} style={{ color: 'var(--color-primary)' }} />
-          <div style={{ fontWeight: 600, margin: '10px 0 4px' }}>No doctors yet</div>
-          <div style={{ color: 'var(--color-text-secondary)', fontSize: '0.9rem', marginBottom: 16 }}>Import your calling sheet to bring in the doctors and their call history.</div>
+        <div className="card" style={{ padding: '44px 24px', textAlign: 'center' }}>
+          <span className="empty-icon"><Mail /></span>
+          <div style={{ fontSize: 20, fontWeight: 500, letterSpacing: '-0.02em', margin: '0 0 6px' }}>No doctors yet</div>
+          <div style={{ color: 'var(--color-text-secondary)', marginBottom: 18 }}>Import your calling sheet to bring in the doctors and their call history.</div>
           <button className="btn btn-primary" onClick={() => setModal('import')}><Upload size={15} /> Import sheet</button>
         </div>
       ) : (

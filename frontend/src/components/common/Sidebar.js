@@ -1,12 +1,26 @@
-import React, { useEffect } from 'react';
-import { Link, useLocation } from 'react-router-dom';
-import Wordmark from './Wordmark';
-import LogoMark from './LogoMark';
+import React, { useEffect, useState } from 'react';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
+import { X } from 'lucide-react';
+import { BrandWordmark, BrandMark } from './BrandLogo';
 import {
-  LayoutDashboard, ClipboardCheck, Settings,
-  FileText, BarChart3, Landmark, X, BookOpen, MessageSquare, BookMarked,
-  LifeBuoy, Radio,
-} from 'lucide-react';
+  IconDashboard, IconBoard, IconDoc, IconBars, IconLive, IconUsers,
+  IconMail, IconClip, IconLink, IconUserSearch, IconGear, IconHelp,
+  IconBook, IconChat, IconBookmark, IconChevronDown,
+} from './NavIcons';
+
+const KOL_OPEN_KEY = 'turaquant-kol-nav-open';
+
+// The four tabs of the KOL page (/assessments), shown as sub-items under KOL.
+// Routes are unchanged — each one is the page's existing ?tab= value. `needs`
+// mirrors the entitlement check AssessmentsListPage applies to the same tab.
+const KOL_SUB = [
+  { tab: 'dr-comms', label: 'KOL Database', icon: IconMail },
+  { tab: 'assessments', label: 'KOL Assessment', icon: IconClip },
+  { tab: 'form-links', label: 'KOL Assessment Forms', icon: IconLink, needs: 'assessment_forms' },
+  { tab: 'find-kols', label: 'Find New KOLs', icon: IconUserSearch, needs: 'find_kols' },
+];
+const KOL_TAB_KEYS = KOL_SUB.map((k) => k.tab);
+const kolHref = (tab) => (tab === 'assessments' ? '/assessments' : `/assessments?tab=${tab}`);
 
 // Every module slug the nav knows about, grouped. Publications / Consensus /
 // Recent Guidelines were missing entirely, so a user granted them saw nothing.
@@ -16,11 +30,11 @@ const NAV_GROUPS = [
   {
     label: 'Engage',
     items: [
-      { slug: 'advisory_boards', path: '/advisory-boards', label: 'Advisory Board', icon: Landmark },
-      { slug: 'surveys', path: '/surveys', label: 'Surveys', icon: FileText },
-      { slug: 'polling', path: '/polling', label: 'Polling', icon: BarChart3 },
+      { slug: 'advisory_boards', path: '/advisory-boards', label: 'Advisory Board', icon: IconBoard },
+      { slug: 'surveys', path: '/surveys', label: 'Surveys', icon: IconDoc },
+      { slug: 'polling', path: '/polling', label: 'Polling', icon: IconBars },
       // Same entitlement as Polling: it runs those polls live (screen, PowerPoint).
-      { slug: 'polling', path: '/live-polls', label: 'Live Polls', icon: Radio },
+      { slug: 'polling', path: '/live-polls', label: 'Live Polls', icon: IconLive },
     ],
   },
   {
@@ -30,17 +44,17 @@ const NAV_GROUPS = [
       // path, and the forms live there as a tab (?tab=form-links). `altSlugs`
       // keeps the link reachable for an account granted only assessment_forms —
       // without it the nav filter would hide their only route to the page.
-      { slug: 'assessments', altSlugs: ['assessment_forms'], path: '/assessments', label: 'KOL', icon: ClipboardCheck },
+      { slug: 'assessments', altSlugs: ['assessment_forms'], path: '/assessments', label: 'KOL', icon: IconUsers, sub: KOL_SUB },
     ],
   },
   {
     label: 'Disseminate',
     items: [
-      { slug: 'publications', path: '/publications', label: 'Publications', icon: BookOpen, soon: true },
-      { slug: 'consensus', path: '/consensus', label: 'Consensus', icon: MessageSquare, soon: true },
+      { slug: 'publications', path: '/publications', label: 'Publications', icon: IconBook, soon: true },
+      { slug: 'consensus', path: '/consensus', label: 'Consensus', icon: IconChat, soon: true },
       // Nav label shortened — "Recent Guidelines" plus the badge cannot fit the
       // rail. The page itself still carries the full name.
-      { slug: 'recent_guidelines', path: '/recent-guidelines', label: 'Guidelines', icon: BookMarked, soon: true },
+      { slug: 'recent_guidelines', path: '/recent-guidelines', label: 'Guidelines', icon: IconBookmark, soon: true },
     ],
   },
 ];
@@ -51,9 +65,10 @@ const NAV_GROUPS = [
  */
 export default function Sidebar({ collapsed, drawerOpen, onCloseDrawer, allowedServices }) {
   const location = useLocation();
+  const navigate = useNavigate();
 
   // Leaving the drawer open over the page you just moved to is disorienting.
-  useEffect(() => { onCloseDrawer(); }, [location.pathname]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { onCloseDrawer(); }, [location.pathname, location.search]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     if (!drawerOpen) return undefined;
@@ -63,6 +78,30 @@ export default function Sidebar({ collapsed, drawerOpen, onCloseDrawer, allowedS
   }, [drawerOpen, onCloseDrawer]);
 
   const isActive = (path) => location.pathname.startsWith(path);
+
+  // Which KOL sub-item is open: the page's own ?tab=, defaulting to Assessments.
+  const onKolPage = location.pathname === '/assessments';
+  const tabParam = new URLSearchParams(location.search).get('tab');
+  const kolTab = KOL_TAB_KEYS.includes(tabParam) ? tabParam : 'assessments';
+  // HCP and KOL profile pages belong to the KOL area, so the parent stays lit.
+  const inKolArea = onKolPage || /^\/(hcp|kols)(\/|$)/.test(location.pathname);
+  // KOL sub-menu opens and closes from its parent row. The choice is
+  // remembered; landing on a KOL page always opens it so the current item shows.
+  const [kolOpen, setKolOpen] = useState(() => {
+    try { return localStorage.getItem(KOL_OPEN_KEY) !== '0'; } catch (e) { return true; }
+  });
+  useEffect(() => { if (onKolPage) setKolOpen(true); }, [onKolPage]);
+  const toggleKol = (firstHref) => {
+    // On the narrow rail there is no room for sub-items: go to the first one.
+    if (collapsed && !drawerOpen) { navigate(firstHref); return; }
+    setKolOpen((prev) => {
+      const next = !prev;
+      try { localStorage.setItem(KOL_OPEN_KEY, next ? '1' : '0'); } catch (e) { /* ignore */ }
+      return next;
+    });
+  };
+
+  const showKolSub = (k) => !k.needs || allowedServices === null || allowedServices.includes(k.needs);
   // `allowedServices` is the EFFECTIVE set from the API (granted ∩ selected).
   // null still means unrestricted, for admins and legacy accounts.
   const showService = (item) => {
@@ -95,8 +134,8 @@ export default function Sidebar({ collapsed, drawerOpen, onCloseDrawer, allowedS
             {/* The sphere shows ONLY when the rail is collapsed, where the
                 wordmark is hidden — otherwise it would repeat the sphere that
                 is already inside the logo. */}
-            <LogoMark className="sidebar-brand-mark" size={26} />
-            <span className="sidebar-label"><Wordmark /></span>
+            <BrandMark className="sidebar-brand-mark" height={26} />
+            <span className="sidebar-label"><BrandWordmark height={22} /></span>
           </Link>
           <button
             type="button"
@@ -114,7 +153,7 @@ export default function Sidebar({ collapsed, drawerOpen, onCloseDrawer, allowedS
             className={`sidebar-link${isActive('/dashboard') ? ' active' : ''}`}
             title={collapsed ? 'Dashboard' : undefined}
           >
-            <LayoutDashboard size={18} />
+            <IconDashboard size={20} />
             <span className="sidebar-label">Dashboard</span>
           </Link>
 
@@ -123,18 +162,56 @@ export default function Sidebar({ collapsed, drawerOpen, onCloseDrawer, allowedS
               <div className="sidebar-group-label">
                 <span className="sidebar-label">{group.label}</span>
               </div>
-              {group.items.map(({ path, label, icon: Icon, soon }) => (
+              {group.items.map(({ path, label, icon: Icon, soon, sub }) => (sub ? (
+                <React.Fragment key={path}>
+                  {(() => {
+                    const items = sub.filter(showKolSub);
+                    return (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => toggleKol(kolHref(items[0].tab))}
+                          className={`sidebar-link sidebar-parent${inKolArea ? ' is-current' : ''}${kolOpen ? ' is-open' : ''}`}
+                          title={collapsed ? label : undefined}
+                          aria-expanded={kolOpen}
+                          aria-controls="sidebar-kol-sub"
+                        >
+                          <Icon size={20} />
+                          <span className="sidebar-label">{label}</span>
+                          <span className="sidebar-chevron sidebar-label" aria-hidden="true"><IconChevronDown size={16} /></span>
+                        </button>
+                        <div className="sidebar-sub" id="sidebar-kol-sub" hidden={!kolOpen}>
+                          {items.map(({ tab, label: subLabel, icon: SubIcon }) => {
+                            const on = onKolPage && kolTab === tab;
+                            return (
+                              <Link
+                                key={tab}
+                                to={kolHref(tab)}
+                                className={`sidebar-link sidebar-sublink${on ? ' active' : ''}`}
+                                aria-current={on ? 'page' : undefined}
+                              >
+                                <SubIcon size={16} />
+                                <span className="sidebar-label">{subLabel}</span>
+                              </Link>
+                            );
+                          })}
+                        </div>
+                      </>
+                    );
+                  })()}
+                </React.Fragment>
+              ) : (
                 <Link
                   key={path}
                   to={path}
                   className={`sidebar-link${isActive(path) ? ' active' : ''}`}
                   title={collapsed ? label : undefined}
                 >
-                  <Icon size={18} />
+                  <Icon size={20} />
                   <span className="sidebar-label">{label}</span>
                   {soon && <span className="sidebar-soon sidebar-label">soon</span>}
                 </Link>
-              ))}
+              )))}
             </React.Fragment>
           ))}
 
@@ -146,7 +223,7 @@ export default function Sidebar({ collapsed, drawerOpen, onCloseDrawer, allowedS
             className={`sidebar-link${isActive('/account') ? ' active' : ''}`}
             title={collapsed ? 'My Account' : undefined}
           >
-            <Settings size={18} />
+            <IconGear size={20} />
             <span className="sidebar-label">My Account</span>
           </Link>
         </nav>
@@ -159,7 +236,7 @@ export default function Sidebar({ collapsed, drawerOpen, onCloseDrawer, allowedS
             href="mailto:support@turacoz.com"
             title={collapsed ? 'Help & support' : undefined}
           >
-            <LifeBuoy size={18} />
+            <IconHelp size={20} />
             <span className="sidebar-label">Help &amp; Support</span>
           </a>
         </div>
