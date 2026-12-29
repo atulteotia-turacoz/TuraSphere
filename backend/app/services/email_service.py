@@ -77,13 +77,13 @@ def _record(
 
 
 def _build_message(smtp: _SmtpSettings, to: str, subject: str, body_html: str,
-                   attachments: Optional[list] = None) -> EmailMessage:
+                   attachments: Optional[list] = None, body_text: Optional[str] = None) -> EmailMessage:
     msg = EmailMessage()
     msg["Subject"] = subject
     msg["From"] = f"{smtp.from_name} <{smtp.from_email}>"
     msg["To"] = to
     # Set both plain + html so non-HTML clients aren't surprised
-    plain = body_html  # callers pass simple text/HTML; we send the same string both ways
+    plain = body_text or body_html  # most callers pass simple text/HTML: the same string both ways
     msg.set_content(plain)
     msg.add_alternative(body_html, subtype="html")
     # attachments: [(filename, bytes, "maintype/subtype"), …]
@@ -105,13 +105,18 @@ def send_email(
     board_id: Optional[int] = None,
     owner_user_id: Optional[int] = None,
     attachments: Optional[list] = None,
+    body_text: Optional[str] = None,
+    log_body: Optional[str] = None,
 ) -> EmailLog:
     """Sends one email (using the owning account's SMTP, falling back to the global
-    default then env settings) and writes an EmailLog row. Returns the log row."""
+    default then env settings) and writes an EmailLog row. Returns the log row.
+
+    body_text: a proper plain-text version. log_body: what to keep in the log when it
+    must differ from what is sent (a tracked email's personal links stay out of it)."""
     rec = dict(meeting_id=meeting_id, manuscript_id=manuscript_id, board_id=board_id,
                owner_user_id=owner_user_id)
     if not to:
-        return _record(db, recipient="(missing)", subject=subject, body=body_html,
+        return _record(db, recipient="(missing)", subject=subject, body=log_body or body_html,
                        kind=kind, success=False, error="No recipient email", **rec)
 
     smtp = _resolve_smtp(db, owner_user_id)
@@ -119,11 +124,11 @@ def send_email(
     if not smtp.host:
         # Dev fallback — log to stdout, mark as success so cron jobs treat it as sent
         print(f"[email-dev] to={to} subject={subject!r} kind={kind}\n{body_html}\n")
-        return _record(db, recipient=to, subject=subject, body=body_html,
+        return _record(db, recipient=to, subject=subject, body=log_body or body_html,
                        kind=kind, success=True,
                        error="(no SMTP host configured; logged to stdout)", **rec)
 
-    msg = _build_message(smtp, to, subject, body_html, attachments)
+    msg = _build_message(smtp, to, subject, body_html, attachments, body_text)
     try:
         with smtplib.SMTP(smtp.host, smtp.port, timeout=20) as s:
             if smtp.use_tls:
@@ -132,10 +137,10 @@ def send_email(
                 s.login(smtp.username, smtp.password)
             s.send_message(msg)
     except Exception as e:
-        return _record(db, recipient=to, subject=subject, body=body_html,
+        return _record(db, recipient=to, subject=subject, body=log_body or body_html,
                        kind=kind, success=False, error=str(e)[:1000], **rec)
 
-    return _record(db, recipient=to, subject=subject, body=body_html,
+    return _record(db, recipient=to, subject=subject, body=log_body or body_html,
                    kind=kind, success=True, error=None, **rec)
 
 

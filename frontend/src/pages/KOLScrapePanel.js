@@ -1227,25 +1227,25 @@ export function PendingPanel({ isAdmin, onChanged, onNotice }) {
               <span style={{ fontSize: '0.82rem', fontWeight: 600, color: 'var(--color-text)' }}>{checked.size} selected</span>
               <button className="btn btn-sm btn-ghost" onClick={() => setChecked(new Set())}>Clear</button>
               {checkedNoContact.length > 0 && (
-                <button className="btn btn-sm btn-outline" onClick={findContacts} disabled={deletingBulk} style={{ marginLeft: 'auto' }}
+                <button data-perm="find_kols.edit" className="btn btn-sm btn-outline" onClick={findContacts} disabled={deletingBulk} style={{ marginLeft: 'auto' }}
                   title="Look up each doctor's published email and phone — their page, PubMed, ClinicalTrials.gov, X and a web search, in parallel">
                   <Mail size={14} /> Find contacts ({checkedNoContact.length})
                 </button>
               )}
               {checkedListing.length > 0 && (
-                <button className="btn btn-sm btn-outline" onClick={findOwnPages} disabled={deletingBulk}
+                <button data-perm="find_kols.edit" className="btn btn-sm btn-outline" onClick={findOwnPages} disabled={deletingBulk}
                   style={{ marginLeft: checkedNoContact.length > 0 ? 0 : 'auto' }}
                   title="Replace list links with each doctor's own page (and read their experience from it)">
                   <Globe size={14} /> Find own pages ({checkedListing.length})
                 </button>
               )}
               {checkedPending.length > 0 && (
-                <button className="btn btn-sm btn-primary" onClick={approveChecked} disabled={deletingBulk}
+                <button data-perm="find_kols.approve" className="btn btn-sm btn-primary" onClick={approveChecked} disabled={deletingBulk}
                   style={{ marginLeft: checkedListing.length > 0 || checkedNoContact.length > 0 ? 0 : 'auto' }}>
                   <ThumbsUp size={14} /> Approve selected ({checkedPending.length})
                 </button>
               )}
-              <button className="btn btn-sm" onClick={deleteChecked} disabled={deletingBulk}
+              <button data-perm="find_kols.delete" className="btn btn-sm" onClick={deleteChecked} disabled={deletingBulk}
                 style={{ marginLeft: checkedPending.length > 0 || checkedListing.length > 0 || checkedNoContact.length > 0 ? 0 : 'auto', background: 'var(--color-error)', color: 'var(--color-text-inverse)', border: 'none' }}>
                 {deletingBulk ? <Loader size={14} className="spinning" /> : <Trash2 size={14} />}
                 {' '}Delete selected ({checked.size})
@@ -1288,7 +1288,7 @@ export function PendingPanel({ isAdmin, onChanged, onNotice }) {
                       </a>
                     )}
                     {isListing(p) && (
-                      <button className="btn btn-sm btn-ghost" disabled={findingId === p.id} onClick={() => findOwnPage(p)}
+                      <button data-perm="find_kols.edit" className="btn btn-sm btn-ghost" disabled={findingId === p.id} onClick={() => findOwnPage(p)}
                         title="Search this doctor by name and switch the link to their own page (1 web search)"
                         style={{ fontSize: '0.72rem', padding: '1px 6px' }}>
                         {findingId === p.id ? <Loader size={11} className="spinning" /> : 'Find own page'}
@@ -1349,17 +1349,17 @@ export function PendingPanel({ isAdmin, onChanged, onNotice }) {
                   {/* The account that scraped a KOL approves it; admins can approve anyone's. */}
                   {p.status === 'pending' && (
                     <>
-                      <button className="btn btn-sm btn-primary" disabled={busy === p.id}
+                      <button data-perm="find_kols.approve" className="btn btn-sm btn-primary" disabled={busy === p.id}
                         onClick={() => act((id) => approvePendingKOL(id), p.id, 'Approved — added to KOL directory.')}>
                         <ThumbsUp size={13} /> Approve
                       </button>
-                      <button className="btn btn-sm btn-outline" disabled={busy === p.id}
+                      <button data-perm="find_kols.approve" className="btn btn-sm btn-outline" disabled={busy === p.id}
                         onClick={() => act((id) => rejectPendingKOL(id), p.id, 'Rejected.')}>
                         <ThumbsDown size={13} /> Reject
                       </button>
                     </>
                   )}
-                  <button className="btn btn-sm btn-ghost" title="Remove" disabled={busy === p.id}
+                  <button data-perm="find_kols.delete" className="btn btn-sm btn-ghost" title="Remove" disabled={busy === p.id}
                     onClick={() => act((id) => deletePendingKOL(id), p.id, 'Removed.')}
                     style={{ color: 'var(--color-text-light)' }}>
                     <Trash2 size={13} />

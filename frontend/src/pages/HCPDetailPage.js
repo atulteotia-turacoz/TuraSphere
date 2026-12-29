@@ -217,12 +217,12 @@ export default function HCPDetailPage() {
           {assessment ? (
             <Link to={`/hcp/${id}/results`} className="btn btn-primary"><FileText size={16} /> View Results</Link>
           ) : (
-            <Link to={`/hcp/${id}/assess`} className="btn btn-primary"><Play size={16} /> Run Assessment</Link>
+            <Link to={`/hcp/${id}/assess`} className="btn btn-primary" data-perm="assessments.create assessments.edit"><Play size={16} /> Run Assessment</Link>
           )}
           {assessment && (
-            <button className="btn btn-secondary" onClick={handleExport}><Download size={16} /> Export CSV</button>
+            <button data-perm="assessments.export" className="btn btn-secondary" onClick={handleExport}><Download size={16} /> Export CSV</button>
           )}
-          <Link to={`/hcp/${id}/reassess`} className="btn btn-outline"
+          <Link to={`/hcp/${id}/reassess`} className="btn btn-outline" data-perm="assessments.edit"
                 title="Open these details pre-filled, edit what has changed, and score again">
             <RefreshCw size={16} /> Re-assessment
           </Link>
@@ -231,7 +231,7 @@ export default function HCPDetailPage() {
               <CheckCircle size={16} /> {kolStatus === 'added' ? 'Added to KOL Database' : 'Already in KOL Database'}
             </Link>
           ) : (
-            <button className="btn btn-outline" onClick={handleAddToKOLDatabase} disabled={kolStatus === 'saving'}
+            <button data-perm="find_kols.create" className="btn btn-outline" onClick={handleAddToKOLDatabase} disabled={kolStatus === 'saving'}
               title="Add this HCP to the Find KOLs database">
               {kolStatus === 'saving'
                 ? <><Loader size={16} className="spinning" /> Adding</>
@@ -321,7 +321,7 @@ export default function HCPDetailPage() {
             ) : (
               <div style={{ textAlign: 'center', padding: '32px', color: 'var(--color-text-secondary)' }}>
                 <p>No assessment completed yet.</p>
-                <Link to={`/hcp/${id}/assess`} className="btn btn-primary" style={{ marginTop: '16px' }}>
+                <Link data-perm="assessments.create assessments.edit" to={`/hcp/${id}/assess`} className="btn btn-primary" style={{ marginTop: '16px' }}>
                   <Play size={16} /> Run Assessment
                 </Link>
               </div>
@@ -383,7 +383,7 @@ export default function HCPDetailPage() {
                     <Download size={16} /> Download
                   </button>
                 )}
-                <button className="btn btn-outline" disabled={consentBusy}
+                <button data-perm="assessments.create assessments.edit" className="btn btn-outline" disabled={consentBusy}
                         onClick={() => consentRef.current?.click()}>
                   {consentBusy
                     ? <><Loader size={16} className="spinning" /> Uploading…</>

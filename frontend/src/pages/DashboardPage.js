@@ -8,10 +8,11 @@ import {
 import {
   listAllMeetings, listPendingPreMeetingSurveys, getAccountConfigStatus,
   getMe, updateProfile, listSurveys, listPolls, listAssessments, listHCPs,
-  getAssessmentStats,
+  getAssessmentStats, listBoardKols,
 } from '../services/api';
+import { usePermissions } from '../services/permissions';
 import {
-  listBoards, listKols, PHASES, estimateBoardCost, formatMoney,
+  listBoards, PHASES, estimateBoardCost, formatMoney,
 } from './advisoryBoards/data';
 
 const disseminationItems = [
@@ -45,6 +46,7 @@ function relTime(date) {
 }
 
 export default function DashboardPage() {
+  const { can, isMember } = usePermissions();
   const [boards, setBoards] = useState([]);
   const [meetings, setMeetings] = useState([]);
   const [kolCount, setKolCount] = useState(0);
@@ -81,9 +83,9 @@ export default function DashboardPage() {
         getAssessmentStats().then(r => r.data).catch(() => null),
       ]);
       if (cancelled) return;
+      listBoardKols().then(r => { if (!cancelled) setKolCount((r.data || []).filter(k => k.source === 'dr').length); }).catch(() => {});
       setBoards(b);
       setMeetings(m);
-      setKolCount(listKols().length);
       setPendingSurveys(pSurveys);
       setSurveys(Array.isArray(sv) ? sv : (sv?.items || []));
       setPolls(Array.isArray(pl) ? pl : (pl?.items || []));
@@ -237,10 +239,10 @@ export default function DashboardPage() {
   const tierMax = Math.max(1, ...tierRows.map(r => r.count));
 
   const quickActions = [
-    hasModule('assessments') && { key: 'assess', label: 'New Assessment', icon: <ClipboardCheck size={15} />, href: '/hcp/new' },
-    hasModule('advisory_boards') && { key: 'board', label: 'New Advisory Board', icon: <Landmark size={15} />, href: '/advisory-boards#boards' },
-    hasModule('surveys') && { key: 'survey', label: 'Create Survey', icon: <FileText size={15} />, href: '/surveys' },
-    hasModule('polling') && { key: 'poll', label: 'Create Poll', icon: <BarChart3 size={15} />, href: '/polling' },
+    hasModule('assessments') && can('assessments.create') && { key: 'assess', label: 'New Assessment', icon: <ClipboardCheck size={15} />, href: '/hcp/new' },
+    hasModule('advisory_boards') && can('advisory_boards.create') && { key: 'board', label: 'New Advisory Board', icon: <Landmark size={15} />, href: '/advisory-boards#boards' },
+    hasModule('surveys') && can('surveys.create') && { key: 'survey', label: 'Create Survey', icon: <FileText size={15} />, href: '/surveys' },
+    hasModule('polling') && can('polling.create') && { key: 'poll', label: 'Create Poll', icon: <BarChart3 size={15} />, href: '/polling' },
   ].filter(Boolean);
 
   const engagementTiles = [
@@ -263,7 +265,7 @@ export default function DashboardPage() {
     // above deliberately does not: those are invitations to fill someone
     // else's survey over a public token link, not access to the Surveys
     // module, and gating them would break the participant flow.
-    ...(hasModule('surveys') ? surveys.filter(isDraft).map(s => ({
+    ...(hasModule('surveys') && can('surveys.edit') ? surveys.filter(isDraft).map(s => ({
       key: `dsurvey-${s.id}`, icon: <FileText size={15} />, color: 'var(--color-info)',
       title: s.title || 'Untitled survey',
       meta: 'Draft survey — not sent yet',
@@ -287,7 +289,7 @@ export default function DashboardPage() {
       text: <><strong>{m.title}</strong> is live now</>, href: `/advisory-boards#meetings/${m.id}`, cta: 'Join',
     }));
   }
-  configMissing.forEach(c => actions.push({
+  if (can('settings.edit')) configMissing.forEach(c => actions.push({
     icon: <AlertTriangle size={16} />, color: 'var(--color-warning)',
     text: <>Set up your <strong>{c.label}</strong>{c.note && <span style={{ color: 'var(--color-text-secondary)' }}> — {c.note}</span>}</>,
     href: `/account#${c.tab}`, cta: 'Configure',
@@ -311,7 +313,7 @@ export default function DashboardPage() {
             <Stat icon={<Clock />}     tone="warning" label="In Pipeline" value={inPipeline} sub="active engagements" />
             <Stat icon={<Calendar />}  tone="info" label="Upcoming Meetings" value={upcomingFuture.length} sub={liveMeetings.length ? `${liveMeetings.length} live now` : 'scheduled'} live={liveMeetings.length > 0} />
             <Stat icon={<CalendarCheck />} tone="success" label="Meetings This Month" value={meetingsThisMonth} sub={`${completedMeetings} completed all-time`} />
-            <Stat icon={<Users />}     tone="success" label="KOLs in Directory" value={kolCount} />
+            <Stat icon={<Users />}     tone="success" label="KOLs in KOL Database" value={kolCount} />
             <Stat icon={<Receipt />}   tone="violet" label="Pipeline Value" value={pipelineValue > 0 ? formatMoney(pipelineValue, 'USD') : '—'} sub="est. across boards" />
           </div>
         </>
@@ -543,8 +545,8 @@ export default function DashboardPage() {
             )}
           </Panel>
 
-          {/* Dissemination Toolkit (kept) */}
-          <Panel title="Dissemination Toolkit" icon={<ListChecks size={16} />}>
+          {/* Dissemination Toolkit (kept). A team member's tools come from their roles. */}
+          {!isMember && <Panel title="Dissemination Toolkit" icon={<ListChecks size={16} />}>
             <p style={{ fontSize: '0.78rem', color: 'var(--color-text-secondary)', margin: '0 0 10px' }}>
               Select the tools for your workflow.
             </p>
@@ -580,7 +582,7 @@ export default function DashboardPage() {
             <button className="btn btn-primary btn-block" style={{ marginTop: 12, fontSize: '0.85rem' }} onClick={handleApply} disabled={saving || visibleDisseminationItems.length === 0}>
               {saving ? 'Applying…' : 'Apply'}
             </button>
-          </Panel>
+          </Panel>}
         </div>
       </div>
     </div>

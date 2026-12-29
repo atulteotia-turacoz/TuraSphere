@@ -73,6 +73,7 @@ class KOLResponse(KOLBase):
     id: int
     source: str
     hcp_id: Optional[int] = None
+    moved_contact_id: Optional[int] = None    # set = this KOL is in the KOL Database now
 
     # Research footprint (PubMed / ClinicalTrials.gov / Scholar). `enrichment` is
     # the parsed payload — see KOLDirectoryEntry.enrichment.

@@ -26,3 +26,6 @@
 /backend/fonts/*.otf
 /backend/fonts/*.ttc
 /backend/fonts/*.TTF
+
+# LiveKit on a developer computer (holds a key)
+/infra/livekit.local.yaml

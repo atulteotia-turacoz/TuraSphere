@@ -575,7 +575,7 @@ def get_expert_dashboard(token: str, db: Session = Depends(get_db)):
         "organization": org,
         "affiliations": hcp.affiliations if hcp else None,
         "years_of_experience": hcp.years_of_experience if hcp else None,
-        "specialty": hcp.specialty if hcp else None,
+        "specialty": hcp.specialty if hcp else (p.dr_contact.speciality if p.dr_contact_id and p.dr_contact else None),
         "designation": hcp.designation if hcp else None,
         "profile_path": f"/hcp/{p.hcp_id}" if p.hcp_id else None,
     }

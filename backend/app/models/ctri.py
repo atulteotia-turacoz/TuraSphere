@@ -18,6 +18,7 @@ from datetime import datetime
 from sqlalchemy import Boolean, Column, DateTime, ForeignKey, Integer, String, Text
 
 from app.core.database import Base
+from app.models.org import MemberOwned
 
 
 def _json(value, default):
@@ -109,7 +110,7 @@ class CTRIInvestigator(Base):
         }
 
 
-class CTRIHarvest(Base):
+class CTRIHarvest(MemberOwned, Base):
     """One bulk "Scrape CTRI" run: a keyword search, then every matching trial read."""
     __tablename__ = "ctri_harvests"
 

@@ -15,6 +15,7 @@ from sqlalchemy.orm import Session
 
 from app.core.database import SessionLocal, get_db
 from app.core.security import get_current_user
+from app.core.workspace import across_members
 from app.models.ctri import CTRIHarvest, CTRIInvestigator, CTRITrial
 from app.models.kol_directory import KOLDirectoryEntry
 from app.models.kol_pending import KOLPendingEntry
@@ -124,6 +125,7 @@ def ctri_stats(db: Session = Depends(get_db), _: User = Depends(get_current_user
     }
 
 
+@across_members
 def _known_keys(db: Session, user_id: int, keys: list[str]) -> tuple[set, set]:
     if not keys:
         return set(), set()

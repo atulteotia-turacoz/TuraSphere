@@ -183,10 +183,13 @@ export default function UsersPage({ showCreateModal }) {
                     <td className="font-mono">{user.id}</td>
                     <td><strong>{user.full_name || '--'}</strong></td>
                     <td>{user.email}</td>
-                    <td><span className={`badge badge-${user.role}`}>{(user.role || 'user').replace('_', ' ')}</span></td>
+                    <td><span className={`badge badge-${user.role}`}>{(user.role || 'user').replace('_', ' ')}</span>
+                      {user.org_owner_id && <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>Team of {users.find(u => u.id === user.org_owner_id)?.email || `#${user.org_owner_id}`}</div>}</td>
                     <td>
                       <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap' }}>
-                        {userServices.length === 0 ? (
+                        {user.org_owner_id ? (
+                          <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>Set by their organisation</span>
+                        ) : userServices.length === 0 ? (
                           <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>All</span>
                         ) : userServices.map(s => (
                           <span key={s} style={{ fontSize: '0.68rem', padding: '2px 6px', borderRadius: 4, background: 'var(--primary-light)', color: 'var(--primary)', fontWeight: 500 }}>

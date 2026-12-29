@@ -14,6 +14,7 @@ from pydantic import BaseModel
 
 from app.core.database import get_db
 from app.core.security import get_current_user
+from app.core.workspace import can
 from app.models.user import User
 from app.models.advisory_board import AdvisoryBoard
 from app.models.meeting import BoardMeeting
@@ -135,14 +136,15 @@ def _send_client_invite_email(db: Session, board: AdvisoryBoard, c: BoardClient)
 
 
 def _client_to_dict(c: BoardClient) -> dict:
+    link = can(c, "advisory_boards.edit")   # the portal link signs in as the client
     return {
         "id": c.id,
         "board_id": c.board_id,
         "name": c.name,
         "email": c.email,
         "organization": c.organization,
-        "access_token": c.access_token,
-        "portal_path": f"/client/{c.access_token}" if c.access_token else None,
+        "access_token": c.access_token if link else None,
+        "portal_path": f"/client/{c.access_token}" if c.access_token and link else None,
         "invited_at": c.invited_at.isoformat() if c.invited_at else None,
         "invite_sent_at": c.invite_sent_at.isoformat() if c.invite_sent_at else None,
         # Whether a password is set, never the hash itself.

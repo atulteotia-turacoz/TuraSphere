@@ -5,13 +5,14 @@ from sqlalchemy import Column, Integer, String, Text, DateTime, ForeignKey, Uniq
 from sqlalchemy.orm import relationship
 
 from app.core.database import Base
+from app.models.org import MemberOwned
 
 # Influence Level is a fixed vocabulary so the filter facet stays clean —
 # free text fragments into "natl" / "National" / "national".
 INFLUENCE_LEVELS = ["Global", "National", "Regional", "Local", "Emerging"]
 
 
-class KOLDirectoryEntry(Base):
+class KOLDirectoryEntry(MemberOwned, Base):
     """A KOL in the searchable "Find KOLs" directory.
 
     Independent of HCPProfile/Assessment: an entry may be typed in by hand,
@@ -66,6 +67,11 @@ class KOLDirectoryEntry(Base):
     ctri_key = Column(String(300), nullable=True, index=True)
     ctri_data = Column(Text, nullable=True)
     ctri_updated_at = Column(DateTime, nullable=True)
+
+    # Set once the KOL was moved to the KOL Database: the row is then hidden from Find
+    # New KOLs but keeps its research data and still marks the person as known. If the
+    # doctor is deleted there, the KOL shows up here again.
+    moved_contact_id = Column(Integer, ForeignKey("dr_contacts.id", ondelete="SET NULL"), nullable=True, index=True)
 
     # "manual" | "import" | "hcp" | "twitter" | "practo" | "google" | "ctri"
     source = Column(String(20), default="manual", nullable=False, index=True)

@@ -15,8 +15,8 @@ import uuid
 from datetime import datetime, timedelta
 from typing import Optional, List
 
-from fastapi import APIRouter, Depends, HTTPException, UploadFile, File, BackgroundTasks, Query
-from fastapi.responses import HTMLResponse, FileResponse, Response
+from fastapi import APIRouter, Depends, HTTPException, UploadFile, File, BackgroundTasks, Query, Request
+from fastapi.responses import HTMLResponse, FileResponse, RedirectResponse, Response
 from pydantic import BaseModel
 from sqlalchemy import func
 from sqlalchemy.orm import Session
@@ -25,16 +25,28 @@ from app.core.config import settings
 from app.core.database import get_db, SessionLocal
 from app.core.security import get_current_user
 from app.models.user import User
-from app.models.dr_communication import (DrContact, DrEmailTemplate, DrCommunication, DrAttachment,
+from app.models.dr_communication import (DrContact, DrEmailTemplate, DrCommunication, DrAttachment, DrEmailEvent,
                                          split_name, join_name)
-from app.services import email_service
+from app.models.poll import Poll, PollVote, PollStatus
+from app.api.endpoints.polls import _get_questions, _compute_tallies, _respondent_counts
+from app.models.conference import Conference
+from app.models.dr_account import DrAccount
+from app.models.dr_project import DrProject
+from app.models.kol_directory import KOLDirectoryEntry
+from app.models.advisory_board import AdvisoryBoard
+from app.models.meeting import BoardMeeting
+from app.models.meeting_participant import MeetingParticipant
+from app.core.workspace import all_members
+from app.services import dr_email, email_service
+from app.services.kol_match import ContactIndex, clean as _clean
 
 router = APIRouter(tags=["Dr Communications"])
 
 # Ready-made email types; users can add their own (any name), which then show up in
 # the list too. Only a Newsletter, or any send to more than one doctor, gets the
 # unsubscribe link: the type is just a label otherwise.
-DEFAULT_EMAIL_TYPES = ["Email", "Newsletter", "Invitation", "Follow-up", "Reminder", "Thank you"]
+DEFAULT_EMAIL_TYPES = ["Email", "Newsletter", "Invitation", "Follow-up", "Reminder", "Thank you",
+                       "Publication", "Conference"]
 
 
 def norm_kind(kind: Optional[str]) -> str:
@@ -67,6 +79,7 @@ class ContactIn(BaseModel):
     last_name: Optional[str] = None
     speciality: Optional[str] = None
     region: Optional[str] = None
+    institution: Optional[str] = None
     email: Optional[str] = None
     phone: Optional[str] = None
     status: Optional[str] = None
@@ -79,6 +92,7 @@ class TemplateIn(BaseModel):
     kind: str = "Email"
     subject: str
     body: str
+    body_format: str = "text"          # text | html (a designed emailer, sent as written)
     attachment_ids: List[int] = []
 
 
@@ -95,40 +109,15 @@ class SendIn(BaseModel):
     kind: str = "Email"                # an email type: Email, Newsletter, … or a custom one
     subject: str
     body: str
+    body_format: str = "text"          # text | html
     template_id: Optional[int] = None
+    conference_id: Optional[int] = None    # the conference this email announces
     origin: Optional[str] = None       # site address, for the unsubscribe link
     attachment_ids: List[int] = []     # files attached to the email
     api_base: Optional[str] = None     # the API's public address; links in emails point here
 
 
 # ── Helpers ──────────────────────────────────────────────
-
-def _clean(v) -> Optional[str]:
-    if v is None:
-        return None
-    s = re.sub(r"\s+", " ", str(v)).strip()
-    return s or None
-
-
-def _phone_key(p: Optional[str]) -> Optional[str]:
-    d = re.sub(r"\D", "", p or "")
-    return d[-10:] if len(d) >= 7 else None
-
-
-def _name_key(name: Optional[str]) -> str:
-    n = re.sub(r"^\s*dr\.?\s*", "", (name or "").lower())
-    return re.sub(r"[^a-z]", "", n)
-
-
-def _same_person(a: Optional[str], b: Optional[str]) -> bool:
-    """'Dr. G Sneha' and 'Dr Sneha' are one doctor; two doctors who share a clinic
-    phone or email ('Dr Krishna Meera' / 'Dr Divya') are not."""
-    from difflib import SequenceMatcher
-    ka, kb = _name_key(a), _name_key(b)
-    if not ka or not kb:
-        return False
-    return ka == kb or ka in kb or kb in ka or SequenceMatcher(None, ka, kb).ratio() >= 0.7
-
 
 def normalize_status(text: Optional[str]) -> str:
     t = (text or "").lower()
@@ -152,13 +141,15 @@ def _contact_dict(c: DrContact, stats: Optional[dict] = None) -> dict:
     return {
         "id": c.id, "name": c.name, "title": c.title, "first_name": c.first_name,
         "middle_name": c.middle_name, "last_name": c.last_name,
-        "speciality": c.speciality, "region": c.region,
+        "speciality": c.speciality, "region": c.region, "institution": c.institution,
         "email": c.email, "phone": c.phone, "status": c.status, "status_note": c.status_note,
         "source": c.source, "unsubscribed": bool(c.unsubscribed),
         "created_at": c.created_at.isoformat() if c.created_at else None,
         "comm_count": st.get("count", 0),
         "emails_sent": st.get("emails", 0),
         "failed_emails": st.get("failed", 0),
+        "login": st.get("login"),            # None | "active" | "inactive"
+        "kol_id": st.get("kol_id"),          # research profile, if they came from Find New KOLs
         "last_activity": st.get("last").isoformat() if st.get("last") else None,
     }
 
@@ -166,7 +157,7 @@ def _contact_dict(c: DrContact, stats: Optional[dict] = None) -> dict:
 def _comm_dict(m: DrCommunication) -> dict:
     return {
         "id": m.id, "contact_id": m.contact_id, "channel": m.channel, "direction": m.direction,
-        "subject": m.subject, "body": m.body, "success": bool(m.success), "error": m.error,
+        "subject": m.subject, "body": dr_email.inert(m.body), "success": bool(m.success), "error": m.error,
         "template_id": m.template_id, "email_type": m.email_type,
         "attachments": _json_list(m.attachments),
         "occurred_at": m.occurred_at.isoformat() if m.occurred_at else None,
@@ -188,7 +179,7 @@ def _tpl_dict(t: DrEmailTemplate, db: Optional[Session] = None) -> dict:
         found = {a.id: a for a in db.query(DrAttachment).filter(DrAttachment.id.in_(ids)).all()}
         atts = [_att_dict(found[i]) for i in ids if i in found]
     return {"id": t.id, "name": t.name, "kind": norm_kind(t.kind), "subject": t.subject, "body": t.body,
-            "attachments": atts, "updated_at": t.updated_at.isoformat() if t.updated_at else None}
+            "body_format": t.body_format or "text", "attachments": atts, "updated_at": t.updated_at.isoformat() if t.updated_at else None}
 
 
 def _own_contact(db: Session, user: User, contact_id: int) -> DrContact:
@@ -200,12 +191,13 @@ def _own_contact(db: Session, user: User, contact_id: int) -> DrContact:
 
 def _add_comm(db: Session, c: DrContact, channel: str, body: Optional[str], *, direction="out",
               subject=None, user_id=None, when=None, success=True, error=None,
-              email_log_id=None, template_id=None, email_type=None, attachments=None) -> DrCommunication:
+              email_log_id=None, template_id=None, email_type=None, attachments=None,
+              track_token=None, conference_id=None) -> DrCommunication:
     m = DrCommunication(contact_id=c.id, owner_user_id=c.owner_user_id, channel=channel, email_type=email_type,
                         attachments=json.dumps(attachments) if attachments else None,
                         direction=direction, subject=subject, body=body, success=success,
                         error=error, email_log_id=email_log_id, template_id=template_id,
-                        created_by=user_id, occurred_at=when or datetime.utcnow())
+                        track_token=track_token, conference_id=conference_id, created_by=user_id, occurred_at=when or datetime.utcnow())
     db.add(m)
     return m
 
@@ -239,13 +231,28 @@ def render_text(text: str, c: DrContact, as_html: bool) -> str:
     return re.sub(r"(?<=\S) {2,}(?=\S)", " ", out)
 
 
-def render_body_html(body: str, c: DrContact, with_unsub: bool, unsub_url: Optional[str]) -> str:
+_UNSUB_RE = re.compile(r"\{\{\s*unsubscribe_url\s*\}\}", re.I)
+
+
+def render_body_html(body: str, c: DrContact, with_unsub: bool, unsub_url: Optional[str],
+                     body_format: str = "text") -> str:
+    # A design can place its own {{unsubscribe_url}} link; then no second one is added.
+    if unsub_url and _UNSUB_RE.search(body or ""):
+        body, with_unsub = _UNSUB_RE.sub(lambda _: unsub_url, body), False
+    if body_format == "html":
+        footer = ""
+        if with_unsub and unsub_url:
+            footer = ("<p style='margin:24px 0;text-align:center;font-family:Arial,Helvetica,sans-serif;font-size:12px;"
+                      "color:#64748b'>Don't want these emails? "
+                      f"<a href='{unsub_url}' style='color:#64748b'>Unsubscribe</a></p>")
+        return dr_email.html_document(render_text(body, c, as_html=True), footer)
     if _HTML_RE.search(body or ""):
         inner = render_text(body, c, as_html=True)
     else:
         text = render_text(body, c, as_html=True)   # placeholder values escaped; inline tags kept
         paras = [p.strip() for p in re.split(r"\n\s*\n", text) if p.strip()]
-        inner = "".join(f"<p style='margin:0 0 14px'>{p.replace(chr(10), '<br>')}</p>" for p in paras)
+        inner = "".join(p if dr_email.POLL_TOKEN_RE.fullmatch(p)      # a poll is a table: not inside <p>
+                        else f"<p style='margin:0 0 14px'>{p.replace(chr(10), '<br>')}</p>" for p in paras)
     footer = ""
     if with_unsub and unsub_url:
         footer = (f"<p style='margin:24px 0 0;font-size:12px;color:#94a3b8'>Don't want these emails? "
@@ -350,6 +357,34 @@ def _inline_images(body_html: str, db: Session, owner_id: int, base: str) -> str
     return _IMAGE_TOKEN_RE.sub(sub, body_html)
 
 
+def _own_polls(db: Session, owner_id: int, body: str) -> dict:
+    ids = dr_email.poll_ids(body)
+    if not ids:
+        return {}
+    return {p.id: p for p in db.query(Poll).filter(Poll.user_id == owner_id, Poll.id.in_(ids)).all()}
+
+
+def _poll_problems(db: Session, owner_id: int, body: str) -> List[str]:
+    polls, out = _own_polls(db, owner_id, body), []
+    for pid in dr_email.poll_ids(body):
+        p = polls.get(pid)
+        if not p:
+            out.append(f"Poll {pid} was not found. Remove it from the message and insert it again.")
+        elif p.status != PollStatus.active:
+            out.append(f"The poll \"{p.title}\" is not open for voting. Set it to Active in Polling before sending.")
+    return out
+
+
+def _inline_polls(body_html: str, db: Session, owner_id: int) -> str:
+    """[[poll:ID]] in the message becomes the poll's question with answer buttons."""
+    polls = _own_polls(db, owner_id, body_html)
+
+    def sub(m):
+        p = polls.get(int(m.group(1)))
+        return dr_email.render_poll(p.id, p.title, _get_questions(p)) if p else ""
+    return dr_email.POLL_TOKEN_RE.sub(sub, body_html)
+
+
 @router.post("/dr-comms/attachments")
 async def upload_attachment(file: UploadFile = File(...), db: Session = Depends(get_db),
                             user: User = Depends(get_current_user)):
@@ -408,6 +443,15 @@ def list_contacts(db: Session = Depends(get_db), user: User = Depends(get_curren
         failed[m.contact_id] = failed.get(m.contact_id, 0) + 1
     stats = {cid: {"count": n, "last": last, "emails": emails.get(cid, 0), "failed": failed.get(cid, 0)}
              for cid, n, last in rows}
+    for cid, active in (db.query(DrAccount.contact_id, DrAccount.is_active)
+                        .join(DrContact, DrContact.id == DrAccount.contact_id)
+                        .filter(DrContact.owner_user_id == user.id)):
+        stats.setdefault(cid, {})["login"] = "active" if active else "inactive"
+    with all_members(db):
+        for cid, kid in (db.query(KOLDirectoryEntry.moved_contact_id, KOLDirectoryEntry.id)
+                         .filter(KOLDirectoryEntry.user_id == user.id,
+                                 KOLDirectoryEntry.moved_contact_id.isnot(None))):
+            stats.setdefault(cid, {})["kol_id"] = kid
     return [_contact_dict(c, stats.get(c.id)) for c in contacts]
 
 
@@ -433,7 +477,7 @@ def _apply_name(c: DrContact, data: ContactIn, creating: bool):
 def create_contact(data: ContactIn, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
     status = data.status if data.status in STATUSES else normalize_status(data.status_note)
     c = DrContact(owner_user_id=user.id, name="", speciality=_clean(data.speciality),
-                  region=_clean(data.region), email=(_clean(data.email) or None),
+                  region=_clean(data.region), institution=_clean(data.institution), email=(_clean(data.email) or None),
                   phone=_clean(data.phone), status=status, status_note=_clean(data.status_note),
                   source="Added by hand")
     _apply_name(c, data, creating=True)
@@ -448,7 +492,7 @@ def update_contact(contact_id: int, data: ContactIn, db: Session = Depends(get_d
                    user: User = Depends(get_current_user)):
     c = _own_contact(db, user, contact_id)
     old_status = c.status
-    for f in ("speciality", "region", "email", "phone", "status_note"):
+    for f in ("speciality", "region", "institution", "email", "phone", "status_note"):
         v = getattr(data, f)
         if v is not None:
             setattr(c, f, _clean(v))
@@ -473,6 +517,20 @@ def update_contact(contact_id: int, data: ContactIn, db: Session = Depends(get_d
 @router.delete("/dr-comms/contacts/{contact_id}")
 def delete_contact(contact_id: int, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
     c = _own_contact(db, user, contact_id)
+    with all_members(db):
+        boards = {t for (t,) in db.query(AdvisoryBoard.title).join(BoardMeeting, BoardMeeting.board_id == AdvisoryBoard.id)
+                  .join(MeetingParticipant, MeetingParticipant.meeting_id == BoardMeeting.id)
+                  .filter(MeetingParticipant.dr_contact_id == c.id)}
+        boards |= {t for t, ids in db.query(AdvisoryBoard.title, AdvisoryBoard.kol_ids)
+                   .filter(AdvisoryBoard.created_by == user.id) if f"dr:{c.id}" in _json_list(ids)}
+        if boards:
+            raise HTTPException(status_code=409, detail=f"{c.name} is on the advisory board "
+                                f"{', '.join(sorted(boards))}. Remove them from the board first.")
+        # Back in Find New KOLs, if that is where they came from.
+        db.query(KOLDirectoryEntry).filter(KOLDirectoryEntry.moved_contact_id == c.id).update(
+            {KOLDirectoryEntry.moved_contact_id: None}, synchronize_session=False)
+    db.query(DrAccount).filter(DrAccount.contact_id == c.id).delete()
+    db.query(DrProject).filter(DrProject.contact_id == c.id).delete()
     db.query(DrCommunication).filter(DrCommunication.contact_id == c.id).delete()
     db.delete(c)
     db.commit()
@@ -506,6 +564,7 @@ EXPORT_COLUMNS = {
     "last_name": ("Last name", lambda r: r["last_name"]),
     "speciality": ("Speciality", lambda r: r["speciality"]),
     "region": ("Region", lambda r: r["region"]),
+    "institution": ("Hospital / institution", lambda r: r["institution"]),
     "email": ("Email", lambda r: r["email"]),
     "phone": ("Contact No.", lambda r: r["phone"]),
     "status": ("Status", lambda r: STATUS_LABELS.get(r["status"], r["status"])),
@@ -717,29 +776,7 @@ async def import_contacts(file: UploadFile = File(...), db: Session = Depends(ge
     source = (file.filename or "Imported file")[:255]
 
     existing = db.query(DrContact).filter(DrContact.owner_user_id == user.id).all()
-    by_email, by_phone, by_name = {}, {}, {}
-
-    def remember(c):
-        if c.email:
-            by_email.setdefault(c.email.lower(), []).append(c)
-        if _phone_key(c.phone):
-            by_phone.setdefault(_phone_key(c.phone), []).append(c)
-        by_name.setdefault(_name_key(c.name), []).append(c)
-
-    for c in existing:
-        remember(c)
-
-    def find(name, email, phone):
-        # Same email or phone AND a matching name; with neither, the same name.
-        for pool in ((by_email.get(email.lower()) if email else None),
-                     (by_phone.get(_phone_key(phone)) if phone else None)):
-            for c in pool or []:
-                if _same_person(c.name, name):
-                    return c
-        if not email and not phone:
-            for c in by_name.get(_name_key(name), []):
-                return c
-        return None
+    index = ContactIndex(existing)
     seen_bodies = {}
     for cid, ch, b in (db.query(DrCommunication.contact_id, DrCommunication.channel, DrCommunication.body)
                        .filter(DrCommunication.owner_user_id == user.id).all()):
@@ -772,7 +809,7 @@ async def import_contacts(file: UploadFile = File(...), db: Session = Depends(ge
         if phone and phone.endswith(".0"):
             phone = phone[:-2]
         status_text = cell(r, "status")
-        c = find(name, email, phone)
+        c = index.find(name, email, phone)
         is_new = c is None
         if is_new:
             c = DrContact(owner_user_id=user.id, name=name, title=parts[0], first_name=parts[1],
@@ -790,7 +827,7 @@ async def import_contacts(file: UploadFile = File(...), db: Session = Depends(ge
             if status_text:
                 c.status, c.status_note = normalize_status(status_text), status_text
             updated += 1
-        remember(c)
+        index.add(c)
 
         # The sheet's history becomes the start of the doctor's timeline, in column order.
         entries = []
@@ -819,6 +856,41 @@ async def import_contacts(file: UploadFile = File(...), db: Session = Depends(ge
             "columns": {k: _clean(header[i]) for k, i in cols.items()}}
 
 
+# ── Tracking summary ─────────────────────────────────────
+
+def _tracking(db: Session, owner_id: int, comm_ids: Optional[List[int]] = None) -> dict:
+    """{comm_id: {opens, clicks, votes, first_open, answer}} for emails with any activity."""
+    q = (db.query(DrEmailEvent).join(DrCommunication, DrCommunication.id == DrEmailEvent.comm_id)
+         .filter(DrCommunication.owner_user_id == owner_id))
+    if comm_ids is not None:
+        q = q.filter(DrEmailEvent.comm_id.in_(comm_ids or [0]))
+    out, answers = {}, {}
+    for e in q.order_by(DrEmailEvent.id.asc()).all():
+        t = out.setdefault(e.comm_id, {"opens": 0, "clicks": 0, "votes": 0, "first_open": None, "answer": None})
+        t[{"open": "opens", "click": "clicks", "vote": "votes"}[e.kind]] += 1
+        # Many mail apps block the open pixel: a click or a vote means it was opened.
+        t["first_open"] = t["first_open"] or e.created_at
+        if e.kind == "vote":
+            answers.setdefault(e.comm_id, {})[e.poll_id] = e.detail or ""     # latest answer per poll
+    for cid, t in out.items():
+        t["opens"] = t["opens"] or 1
+        t["answer"] = " | ".join(answers[cid].values()) if cid in answers else None
+    return out
+
+
+def _track_dict(m: DrCommunication, track: dict) -> Optional[dict]:
+    if not m.track_token or not m.success:
+        return None                       # sent before tracking existed, or never delivered
+    t = track.get(m.id) or {"opens": 0, "clicks": 0, "votes": 0, "first_open": None, "answer": None}
+    return {**t, "first_open": t["first_open"].isoformat() if t["first_open"] else None}
+
+
+def _track_cells(t: Optional[dict], tz: int) -> list:
+    if not t:
+        return ["Not tracked", "", "", ""]
+    return ["Yes" if t["opens"] else "No", _fmt_dt(t["first_open"], tz), t["clicks"], t["answer"] or ""]
+
+
 # ── Communication log ────────────────────────────────────
 
 @router.get("/dr-comms/contacts/{contact_id}/communications")
@@ -827,7 +899,9 @@ def list_communications(contact_id: int, db: Session = Depends(get_db), user: Us
     items = (db.query(DrCommunication).filter(DrCommunication.contact_id == c.id)
              .order_by(DrCommunication.occurred_at.desc(), DrCommunication.id.desc()).all())
     open_ids = {m.id for m in _still_failed(db, user.id, [c.id])}
-    return [{**_comm_dict(m), "can_resend": m.id in open_ids and bool(m.body)} for m in items]
+    track = _tracking(db, user.id, [m.id for m in items])
+    return [{**_comm_dict(m), "can_resend": m.id in open_ids and bool(m.body),
+             "tracking": _track_dict(m, track)} for m in items]
 
 
 @router.post("/dr-comms/contacts/{contact_id}/communications")
@@ -864,12 +938,32 @@ def delete_communication(comm_id: int, db: Session = Depends(get_db), user: User
 def list_templates(db: Session = Depends(get_db), user: User = Depends(get_current_user)):
     ts = (db.query(DrEmailTemplate).filter(DrEmailTemplate.owner_user_id == user.id)
           .order_by(DrEmailTemplate.updated_at.desc()).all())
-    return [_tpl_dict(t, db) for t in ts]
+    by_tpl = {}
+    rows = (db.query(DrCommunication.id, DrCommunication.template_id)
+            .filter(DrCommunication.owner_user_id == user.id, DrCommunication.template_id.isnot(None),
+                    DrCommunication.success.is_(True)).all())
+    track = _tracking(db, user.id)
+    for cid, tid in rows:
+        s = by_tpl.setdefault(tid, {"sent": 0, "opened": 0, "clicked": 0, "voted": 0})
+        tr = track.get(cid)
+        s["sent"] += 1
+        if tr:
+            for k, n in (("opened", "opens"), ("clicked", "clicks"), ("voted", "votes")):
+                s[k] += bool(tr[n])
+    return [{**_tpl_dict(t, db), "stats": by_tpl.get(t.id)} for t in ts]
+
+
+def _check_body(data):
+    if data.body_format not in ("text", "html"):
+        raise HTTPException(status_code=400, detail="Message format must be text or html")
+    if len((data.body or "").encode("utf-8")) > dr_email.MAX_BODY_BYTES:
+        raise HTTPException(status_code=400, detail="The message is larger than 2 MB. Use Insert image for pictures instead of embedding them.")
 
 
 def _check_tpl(data: TemplateIn):
     if not _clean(data.name) or not _clean(data.subject) or not (data.body or "").strip():
         raise HTTPException(status_code=400, detail="Name, subject and message are required")
+    _check_body(data)
 
 
 @router.get("/dr-comms/email-types")
@@ -891,7 +985,7 @@ def create_template(data: TemplateIn, db: Session = Depends(get_db), user: User 
     _check_tpl(data)
     atts = _own_attachments(db, user.id, data.attachment_ids)
     t = DrEmailTemplate(owner_user_id=user.id, name=_clean(data.name), kind=norm_kind(data.kind),
-                        subject=data.subject.strip(), body=data.body, attachments=json.dumps([a.id for a in atts]))
+                        subject=data.subject.strip(), body=data.body, body_format=data.body_format, attachments=json.dumps([a.id for a in atts]))
     db.add(t)
     db.commit()
     db.refresh(t)
@@ -908,6 +1002,7 @@ def update_template(tpl_id: int, data: TemplateIn, db: Session = Depends(get_db)
         raise HTTPException(status_code=404, detail="Template not found")
     atts = _own_attachments(db, user.id, data.attachment_ids)
     t.name, t.kind, t.subject, t.body = _clean(data.name), norm_kind(data.kind), data.subject.strip(), data.body
+    t.body_format = data.body_format
     t.attachments = json.dumps([a.id for a in atts])
     db.commit()
     db.refresh(t)
@@ -927,17 +1022,31 @@ def delete_template(tpl_id: int, db: Session = Depends(get_db), user: User = Dep
 
 # ── Sending: one doctor or many ──────────────────────────
 
+def _compose(db: Session, c: DrContact, data: SendIn, base: str, user_id: int, with_unsub: bool):
+    """(subject, body) for this doctor. The body is what the log keeps: no tracking in it."""
+    unsub = f"{base}/public/dr-comms/unsubscribe/{_ensure_unsub_token(c)}"
+    body = render_body_html(data.body, c, with_unsub, unsub, data.body_format)
+    body = _inline_polls(_inline_images(body, db, user_id, base), db, user_id)
+    return render_text(data.subject, c, as_html=False)[:500], body
+
+
+def _deliver(db: Session, c: DrContact, subject: str, body: str, base: str, user_id: int, files):
+    token = secrets.token_urlsafe(24)
+    sent_html, sent_text = dr_email.instrument(body, base, token)
+    log = email_service.send_email(db, to=c.email, subject=subject, body_html=sent_html, body_text=sent_text,
+                                   log_body=dr_email.inert(body), owner_user_id=user_id, attachments=files)
+    return log, token
+
+
 def _send_one(db: Session, c: DrContact, data: SendIn, base: str, user_id: int, bulk: bool,
               files: Optional[list] = None, att_meta: Optional[list] = None) -> DrCommunication:
     kind = norm_kind(data.kind)
-    unsub = f"{base}/public/dr-comms/unsubscribe/{_ensure_unsub_token(c)}"
-    subject = render_text(data.subject, c, as_html=False)[:500]
-    body = _inline_images(render_body_html(data.body, c, bulk or _is_newsletter(kind), unsub), db, user_id, base)
-    log = email_service.send_email(db, to=c.email, subject=subject, body_html=body, owner_user_id=user_id,
-                                   attachments=files)
+    subject, body = _compose(db, c, data, base, user_id, bulk or _is_newsletter(kind))
+    log, token = _deliver(db, c, subject, body, base, user_id, files)
     m = _add_comm(db, c, "email", body, subject=subject, user_id=user_id,
                   success=bool(log.success), error=log.error if not log.success else None,
-                  email_log_id=log.id, template_id=data.template_id, email_type=kind, attachments=att_meta)
+                  email_log_id=log.id, template_id=data.template_id, email_type=kind, attachments=att_meta,
+                  track_token=token, conference_id=data.conference_id)
     db.commit()
     return m
 
@@ -955,15 +1064,13 @@ def _send_batch(contact_ids: List[int], data: SendIn, base: str, user_id: int):
                 except Exception as e:   # noqa: BLE001 — one bad address must not stop the rest
                     db.rollback()
                     try:   # keep the email itself so it can be resent later
-                        body = _inline_images(render_body_html(
-                            data.body, c, True, f"{base}/public/dr-comms/unsubscribe/{_ensure_unsub_token(c)}"),
-                            db, user_id, base)
-                        subject = render_text(data.subject, c, as_html=False)[:500]
+                        subject, body = _compose(db, c, data, base, user_id, True)
                     except Exception:   # noqa: BLE001
                         body, subject = None, data.subject
                     _add_comm(db, c, "email", body, subject=subject, user_id=user_id,
                               success=False, error=str(e)[:1000], template_id=data.template_id,
-                              email_type=norm_kind(data.kind), attachments=meta)
+                              email_type=norm_kind(data.kind), attachments=meta,
+                              conference_id=data.conference_id)
                     db.commit()
     finally:
         db.close()
@@ -978,9 +1085,11 @@ def preview(data: SendIn, db: Session = Depends(get_db), user: User = Depends(ge
     c = c or DrContact(name="Dr Sample Kumar Name", title="Dr", first_name="Sample", middle_name="Kumar",
                        last_name="Name", region="Delhi", speciality="Dermatologist", email="doctor@example.com")
     atts = _own_attachments(db, user.id, data.attachment_ids)
-    html_body = render_body_html(data.body, c, len(data.contact_ids or []) > 1 or _is_newsletter(data.kind), "#")
-    return {"to": c.email, "subject": render_text(data.subject, c, as_html=False),
-            "html": _inline_images(html_body, db, user.id, _api_base(data)),
+    html_body = render_body_html(data.body, c, len(data.contact_ids or []) > 1 or _is_newsletter(data.kind), "#",
+                                 data.body_format)
+    html_body = dr_email.inert(_inline_polls(_inline_images(html_body, db, user.id, _api_base(data)), db, user.id))
+    return {"to": c.email, "subject": render_text(data.subject, c, as_html=False), "html": html_body,
+            "warnings": _poll_problems(db, user.id, data.body) + dr_email.body_warnings(data.body, html_body),
             "attachments": [_att_dict(a) for a in atts]}
 
 
@@ -989,6 +1098,13 @@ def send(data: SendIn, background: BackgroundTasks, db: Session = Depends(get_db
          user: User = Depends(get_current_user)):
     if not (data.subject or "").strip() or not (data.body or "").strip():
         raise HTTPException(status_code=400, detail="Subject and message are required")
+    _check_body(data)
+    problems = _poll_problems(db, user.id, data.body)
+    if problems:
+        raise HTTPException(status_code=400, detail=" ".join(problems))
+    if data.conference_id and not db.query(Conference.id).filter(
+            Conference.id == data.conference_id, Conference.owner_user_id == user.id).first():
+        raise HTTPException(status_code=404, detail="Conference not found")
     ids = list(dict.fromkeys(data.contact_ids or []))
     if not ids:
         raise HTTPException(status_code=400, detail="Choose at least one doctor")
@@ -1044,7 +1160,7 @@ def _still_failed(db: Session, owner_id: int, contact_ids: Optional[List[int]] =
     return sorted(open_fail.values(), key=lambda m: m.occurred_at, reverse=True)
 
 
-def _resend_one(db: Session, m: DrCommunication, user_id: int) -> DrCommunication:
+def _resend_one(db: Session, m: DrCommunication, user_id: int, base: str) -> DrCommunication:
     c = db.query(DrContact).filter(DrContact.id == m.contact_id).first()
     if not c or not c.email:
         raise HTTPException(status_code=400, detail="This doctor has no email address. Add one, then resend.")
@@ -1053,18 +1169,17 @@ def _resend_one(db: Session, m: DrCommunication, user_id: int) -> DrCommunicatio
     meta = [x for x in _json_list(m.attachments) if isinstance(x, dict) and x.get("id")]
     atts = db.query(DrAttachment).filter(DrAttachment.owner_user_id == user_id,
                                          DrAttachment.id.in_([x["id"] for x in meta] or [0])).all()
-    log = email_service.send_email(db, to=c.email, subject=m.subject or "(no subject)", body_html=m.body,
-                                   owner_user_id=user_id, attachments=_load_files(atts))
+    log, token = _deliver(db, c, m.subject or "(no subject)", m.body, base, user_id, _load_files(atts))
     new = _add_comm(db, c, "email", m.body, subject=m.subject, user_id=user_id,
                     success=bool(log.success), error=log.error if not log.success else None,
                     email_log_id=log.id, template_id=m.template_id,
                     email_type=m.email_type or ("Newsletter" if m.channel == "newsletter" else "Email"),
-                    attachments=meta or None)
+                    attachments=meta or None, track_token=token, conference_id=m.conference_id)
     db.commit()
     return new
 
 
-def _resend_batch(comm_ids: List[int], user_id: int):
+def _resend_batch(comm_ids: List[int], user_id: int, base: str):
     db = SessionLocal()
     try:
         for cid in comm_ids:
@@ -1072,7 +1187,7 @@ def _resend_batch(comm_ids: List[int], user_id: int):
             if not m:
                 continue
             try:
-                _resend_one(db, m, user_id)
+                _resend_one(db, m, user_id, base)
             except Exception:   # noqa: BLE001 — skip this one, keep going
                 db.rollback()
     finally:
@@ -1082,6 +1197,8 @@ def _resend_batch(comm_ids: List[int], user_id: int):
 class ResendIn(BaseModel):
     comm_ids: List[int] = []
     all_failed: bool = False
+    origin: Optional[str] = None       # as in SendIn: where this email's links point
+    api_base: Optional[str] = None
 
 
 @router.get("/dr-comms/email-log")
@@ -1098,6 +1215,7 @@ def email_log(db: Session = Depends(get_db), user: User = Depends(get_current_us
     open_ids = {m.id for m in _still_failed(db, user.id)}
     contacts = {c.id: c for c in db.query(DrContact).filter(
         DrContact.id.in_({m.contact_id for m in rows} or {0})).all()}
+    track = _tracking(db, user.id)
     out = []
     for m in rows:
         c = contacts.get(m.contact_id)
@@ -1107,7 +1225,7 @@ def email_log(db: Session = Depends(get_db), user: User = Depends(get_current_us
             "email": c.email if c else None, "subject": m.subject,
             "email_type": m.email_type or ("Newsletter" if m.channel == "newsletter" else "Email"),
             "attachments": _json_list(m.attachments), "status": status, "error": m.error,
-            "can_resend": m.id in open_ids and bool(m.body),
+            "can_resend": m.id in open_ids and bool(m.body), "tracking": _track_dict(m, track),
             "occurred_at": m.occurred_at.isoformat() if m.occurred_at else None,
         })
     return out
@@ -1130,12 +1248,14 @@ def export_email_log(data: LogExportIn, db: Session = Depends(get_db), user: Use
     rows = [r for r in email_log(db, user) if r["id"] in want]
     if not rows:
         raise HTTPException(status_code=400, detail="No emails to export")
-    headers = ["Sent at", "Doctor", "Email", "Subject", "Type", "Status", "Error", "Attachments"]
+    headers = ["Sent at", "Doctor", "Email", "Subject", "Type", "Status", "Error", "Attachments",
+               "Opened", "First opened", "Link clicks", "Poll answer"]
     tz = max(-840, min(840, data.tz_offset or 0))
     values = [[_fmt_dt(r["occurred_at"], tz), r["name"], r["email"] or "", r["subject"] or "", r["email_type"],
                LOG_STATUS_LABELS.get(r["status"], r["status"]),
                (r["error"] or "") if r["status"] != "sent" else "",
-               ", ".join(a.get("name", "") for a in r["attachments"] if isinstance(a, dict))] for r in rows]
+               ", ".join(a.get("name", "") for a in r["attachments"] if isinstance(a, dict)),
+               *_track_cells(r["tracking"], tz)] for r in rows]
     stamp = datetime.utcnow().strftime("%Y-%m-%d")
     if data.format == "csv":
         import csv
@@ -1157,7 +1277,7 @@ def export_email_log(data: LogExportIn, db: Session = Depends(get_db), user: Use
         cell.fill = PatternFill("solid", fgColor="3EA151")
     for v in values:
         ws.append(v)
-    for i, wdt in enumerate([18, 26, 32, 44, 14, 18, 40, 30], start=1):
+    for i, wdt in enumerate([18, 26, 32, 44, 14, 18, 40, 30, 12, 18, 12, 50], start=1):
         ws.column_dimensions[get_column_letter(i)].width = wdt
     ws.freeze_panes = "A2"
     ws.auto_filter.ref = ws.dimensions
@@ -1174,7 +1294,10 @@ def get_communication(comm_id: int, db: Session = Depends(get_db), user: User = 
                                          DrCommunication.owner_user_id == user.id).first()
     if not m:
         raise HTTPException(status_code=404, detail="Entry not found")
-    return _comm_dict(m)
+    events = (db.query(DrEmailEvent).filter(DrEmailEvent.comm_id == m.id)
+              .order_by(DrEmailEvent.created_at.desc(), DrEmailEvent.id.desc()).limit(200).all())
+    return {**_comm_dict(m), "events": [{"id": e.id, "kind": e.kind, "detail": e.detail,
+                                         "at": e.created_at.isoformat()} for e in events]}
 
 
 @router.get("/dr-comms/failed")
@@ -1209,11 +1332,11 @@ def resend(data: ResendIn, background: BackgroundTasks, db: Session = Depends(ge
     if not ids:
         raise HTTPException(status_code=400, detail="No failed emails to resend")
     if len(ids) == 1 and not data.all_failed:
-        new = _resend_one(db, still[ids[0]], user.id)
+        new = _resend_one(db, still[ids[0]], user.id, _api_base(data))
         if not new.success:
             raise HTTPException(status_code=502, detail=f"Resend failed again: {new.error or 'unknown error'}")
         return {"sent": 1, "queued": 0}
-    background.add_task(_resend_batch, ids, user.id)
+    background.add_task(_resend_batch, ids, user.id, _api_base(data))
     return {"sent": 0, "queued": len(ids)}
 
 
@@ -1233,3 +1356,186 @@ def unsubscribe(token: str, db: Session = Depends(get_db)):
 justify-content:center;min-height:90vh;background:#f8fafc;color:#1f2937"><div style="background:#fff;border:1px solid #e2e8f0;
 border-radius:12px;padding:32px;max-width:420px;text-align:center"><h2 style="margin:0 0 8px">Unsubscribe</h2>
 <p style="margin:0;color:#475569">{html.escape(msg)}</p></div></body></html>""")
+
+
+# ── Public: opens, clicks and poll answers from an email ──
+
+_GIF = bytes.fromhex("47494638396101000100800000000000ffffff21f90401000000002c00000000010001000002024401003b")
+_OPEN_REPEAT = timedelta(seconds=60)     # one opening can load the picture several times
+_NO_STORE = {"Cache-Control": "no-store, no-cache, must-revalidate, max-age=0", "Pragma": "no-cache",
+             "Referrer-Policy": "no-referrer", "X-Robots-Tag": "noindex"}
+
+
+def _by_track(db: Session, token: str) -> Optional[DrCommunication]:
+    return db.query(DrCommunication).filter(DrCommunication.track_token == token).first() if token else None
+
+
+def _add_event(db: Session, m: DrCommunication, kind: str, detail: Optional[str] = None, *, poll_id=None, vote_id=None):
+    if kind != "vote":                   # refreshes and double loads are one open / one click
+        since = datetime.utcnow() - _OPEN_REPEAT
+        last = (db.query(DrEmailEvent).filter(DrEmailEvent.comm_id == m.id, DrEmailEvent.kind == kind,
+                                              DrEmailEvent.detail == detail if detail else DrEmailEvent.detail.is_(None),
+                                              DrEmailEvent.created_at >= since).first())
+        if last:
+            return
+    db.add(DrEmailEvent(comm_id=m.id, kind=kind, detail=detail, poll_id=poll_id, vote_id=vote_id))
+
+
+@router.get("/public/dr-comms/open/{token}.gif")
+def track_open(token: str, db: Session = Depends(get_db)):
+    m = _by_track(db, token)
+    if m:
+        _add_event(db, m, "open")
+        db.commit()
+    return Response(content=_GIF, media_type="image/gif", headers=_NO_STORE)
+
+
+@router.get("/public/dr-comms/click/{token}")
+def track_click(token: str, u: str = Query(...), s: str = Query(...), db: Session = Depends(get_db)):
+    if not dr_email.valid_signature(token, u, s) or not re.match(r"https?://", u, re.I):
+        raise HTTPException(status_code=400, detail="This link is not valid")
+    m = _by_track(db, token)
+    if m:
+        _add_event(db, m, "click", u[:2000])
+        db.commit()
+    return RedirectResponse(u, status_code=302, headers=_NO_STORE)
+
+
+def _page(title: str, inner: str, status: int = 200) -> HTMLResponse:
+    return HTMLResponse(f"""<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1"><title>{html.escape(title)}</title><style>
+*{{box-sizing:border-box}}body{{margin:0;font-family:Arial,Helvetica,sans-serif;background:#f8fafc;color:#1f2937;padding:32px 16px}}
+main{{max-width:600px;margin:0 auto;background:#fff;border:1px solid #e2e8f0;border-radius:12px;padding:28px}}
+h1{{font-size:22px;margin:0 0 6px}}.sub{{color:#475569;font-size:14px;margin:0 0 20px}}
+fieldset{{border:0;padding:0;margin:0 0 22px}}legend{{font-weight:bold;font-size:16px;margin-bottom:10px;padding:0}}
+.opt{{display:flex;gap:10px;align-items:center;border:1px solid #cbd5e1;border-radius:8px;padding:12px 14px;margin-bottom:8px;cursor:pointer}}
+.opt:has(input:checked){{border-color:#2f8541;background:#f0f8f2}}input{{accent-color:#2f8541;width:18px;height:18px;flex:none}}
+textarea{{width:100%;min-height:90px;border:1px solid #cbd5e1;border-radius:8px;padding:10px;font:inherit}}
+button{{width:100%;background:#2a7a3b;color:#fff;border:0;border-radius:8px;padding:14px;font-size:16px;font-weight:bold;cursor:pointer}}
+.err{{background:#fef2f2;color:#991b1b;border-radius:8px;padding:10px 14px;margin-bottom:16px;font-size:14px}}
+.res{{margin-bottom:10px;font-size:14px}}.bar{{height:8px;background:#e2e8f0;border-radius:4px;margin-top:4px;overflow:hidden}}
+.bar i{{display:block;height:100%;background:#3ea151}}</style></head><body><main>{inner}</main></body></html>""",
+                        status_code=status, headers=_NO_STORE)
+
+
+def _message_page(title: str, text: str, status: int = 200) -> HTMLResponse:
+    return _page(title, f"<h1>{html.escape(title)}</h1><p class='sub' style='margin:0'>{html.escape(text)}</p>", status)
+
+
+def _email_poll(db: Session, token: str, poll_id: int):
+    """(email, doctor, poll) when this email really carried this poll, else Nones."""
+    m = _by_track(db, token)
+    if not m or not dr_email.has_poll(m.body, poll_id):
+        return None, None, None
+    p = db.query(Poll).filter(Poll.id == poll_id, Poll.user_id == m.owner_user_id).first()
+    return m, db.query(DrContact).filter(DrContact.id == m.contact_id).first(), p
+
+
+def _poll_form(p: Poll, c: DrContact, answers: dict, error: str = "") -> HTMLResponse:
+    parts = []
+    for qi, q in enumerate(_get_questions(p)):
+        chosen = answers.get(str(qi))
+        if q.get("type", "choice") == "text":
+            val = html.escape(chosen) if isinstance(chosen, str) else ""
+            field = f"<textarea name='q{qi}' maxlength='5000' aria-label='Your answer'>{val}</textarea>"
+        else:
+            kind = "checkbox" if q.get("allow_multiple") else "radio"
+            field = "".join(
+                f"<label class='opt'><input type='{kind}' name='q{qi}' value='{oi}'"
+                f"{' checked' if isinstance(chosen, list) and oi in chosen else ''}>"
+                f"<span>{html.escape(dr_email.option_label(o, oi))}</span></label>"
+                for oi, o in enumerate(q.get("options") or []))
+        parts.append(f"<fieldset><legend>{html.escape(q.get('title') or '')}</legend>{field}</fieldset>")
+    err = f"<div class='err' role='alert'>{html.escape(error)}</div>" if error else ""
+    return _page(p.title, f"<h1>{html.escape(p.title)}</h1><p class='sub'>Your answer is saved with your name, "
+                          f"{html.escape(c.name)}.</p>{err}<form method='post'>{''.join(parts)}"
+                          "<button type='submit'>Submit answer</button></form>", 400 if error else 200)
+
+
+def _poll_unavailable(p: Optional[Poll]) -> Optional[HTMLResponse]:
+    if not p:
+        return _message_page("Poll not found", "This poll link is not valid any more.", 404)
+    if p.status != PollStatus.active:
+        return _message_page("Poll closed", "This poll is not taking answers right now.", 410)
+    return None
+
+
+@router.get("/public/dr-comms/poll/{token}/{poll_id}", response_class=HTMLResponse)
+def email_poll(token: str, poll_id: int, q: Optional[int] = None, o: Optional[int] = None,
+               db: Session = Depends(get_db)):
+    """Opened from a poll button. It only pre-selects the answer: mail security scanners
+    open every link in an email, so a vote on GET would be cast by them."""
+    m, c, p = _email_poll(db, token, poll_id)
+    gone = _poll_unavailable(p if c else None)
+    if gone:
+        return gone
+    _add_event(db, m, "click", f"Poll: {p.title}")
+    db.commit()
+    return _poll_form(p, c, {str(q): [o]} if q is not None and o is not None else {})
+
+
+async def _form_data(request: Request):
+    return await request.form()
+
+
+@router.post("/public/dr-comms/poll/{token}/{poll_id}", response_class=HTMLResponse)
+def email_poll_vote(token: str, poll_id: int, form=Depends(_form_data), db: Session = Depends(get_db)):
+    m, c, p = _email_poll(db, token, poll_id)
+    gone = _poll_unavailable(p if c else None)
+    if gone:
+        return gone
+    # One answer per doctor: hold the doctor's row so a double tap cannot vote twice.
+    # New transaction first, else MySQL would keep showing us the state before the lock.
+    contact_id = c.id
+    db.commit()
+    db.query(DrContact.id).filter(DrContact.id == contact_id).with_for_update().first()
+
+    questions, answers, summary = _get_questions(p), {}, []
+    for qi, q in enumerate(questions):
+        raw = [v for v in form.getlist(f"q{qi}") if isinstance(v, str) and v.strip()]
+        if not raw:
+            continue
+        if q.get("type", "choice") == "text":
+            answers[str(qi)] = raw[0].strip()[:5000]
+            summary.append(f"{q.get('title')}: {answers[str(qi)]}")
+            continue
+        opts = q.get("options") or []
+        picked = sorted({int(v) for v in raw if v.isascii() and v.isdigit() and int(v) < len(opts)})
+        if not picked or (len(picked) > 1 and not q.get("allow_multiple")):
+            return _poll_form(p, c, answers, "Please choose from the answers shown.")
+        answers[str(qi)] = picked
+        summary.append(f"{q.get('title')}: {', '.join(dr_email.option_label(opts[i], i) for i in picked)}")
+    if not answers:
+        return _poll_form(p, c, {}, "Please answer at least one question.")
+
+    prev = (db.query(DrEmailEvent).join(DrCommunication, DrCommunication.id == DrEmailEvent.comm_id)
+            .filter(DrCommunication.contact_id == c.id, DrEmailEvent.kind == "vote", DrEmailEvent.poll_id == p.id)
+            .order_by(DrEmailEvent.id.desc()).first())
+    vote = (db.query(PollVote).filter(PollVote.id == prev.vote_id, PollVote.poll_id == p.id).first()
+            if prev else None)
+    changed, text = bool(vote), "; ".join(summary)
+    if not vote:
+        vote = PollVote(poll_id=p.id)
+        db.add(vote)
+    vote.selected_options, vote.voter_name, vote.voter_email = json.dumps(answers), c.name[:255], (c.email or "")[:255] or None
+    db.flush()
+    _add_event(db, m, "vote", text, poll_id=p.id, vote_id=vote.id)
+    if not changed or prev.detail != text:
+        _add_comm(db, c, "note", f"{'Changed the answer to' if changed else 'Answered'} the poll \"{p.title}\" from an email. {text}",
+                  direction="in")
+    db.commit()
+
+    results = ""
+    if p.show_results:
+        db.refresh(p)
+        tallies, people = _compute_tallies(p.votes, len(questions)), _respondent_counts(p.votes)
+        for qi, q in enumerate(questions):
+            if q.get("type", "choice") == "text" or not people.get(str(qi)):
+                continue
+            results += f"<h2 style='font-size:16px;margin:22px 0 10px'>{html.escape(q.get('title') or '')}</h2>"
+            for oi, opt in enumerate(q.get("options") or []):
+                pct = round(100 * tallies.get(str(qi), {}).get(str(oi), 0) / people[str(qi)])
+                results += (f"<div class='res'>{html.escape(dr_email.option_label(opt, oi))} · {pct}%"
+                            f"<div class='bar'><i style='width:{pct}%'></i></div></div>")
+    return _page("Thank you", "<h1>Thank you</h1><p class='sub' style='margin:0'>Your answer is saved. To change it, "
+                              f"open the poll from the email again.</p>{results}")

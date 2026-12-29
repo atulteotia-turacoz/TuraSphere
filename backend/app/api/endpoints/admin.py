@@ -17,6 +17,8 @@ from app.core.services import (
     granted_for, effective_for, clamp_selection, parse_services, ALL_SERVICES,
 )
 
+from app.services import org_team
+
 router = APIRouter(prefix="/admin", tags=["Admin"])
 
 
@@ -192,6 +194,12 @@ def update_user(user_id: int, data: UserUpdate, db: Session = Depends(get_db),
     if not user:
         raise HTTPException(status_code=404, detail="User not found")
     update_data = data.model_dump(exclude_unset=True)
+    if user.org_owner_id is not None and update_data.get("role", "user") != "user":
+        raise HTTPException(status_code=400, detail="This person is a team member of an organisation, "
+                                                    "so they can't be made a platform admin")
+    if update_data.get("role", "user") != "user" and org_team.has_members(db, user.id):
+        raise HTTPException(status_code=400, detail="This account has team members, so it can't be made a "
+                                                    "platform admin. Remove its team first")
     previously_granted = set(granted_for(user))
     for key, value in update_data.items():
         if key in ('allowed_services', 'granted_services'):
@@ -222,6 +230,12 @@ def delete_user(user_id: int, db: Session = Depends(get_db),
         raise HTTPException(status_code=404, detail="User not found")
     if user.id == admin.id:
         raise HTTPException(status_code=400, detail="Cannot delete your own account")
+    if user.org_owner_id is not None:
+        # Their work belongs to the organisation and stays with its admin.
+        org_team.remove_member(db, user)
+        return {"detail": "User deleted"}
+    if org_team.has_members(db, user.id):
+        raise HTTPException(status_code=400, detail="This account has team members. Remove them first")
 
     # Delete related records to avoid FK constraint errors
     db.query(Invoice).filter(Invoice.user_id == user_id).delete()

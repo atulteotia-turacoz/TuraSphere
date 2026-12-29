@@ -4,18 +4,24 @@ An outreach list of doctors (imported from a calling sheet or added by hand),
 reusable email / newsletter templates, and a per-doctor log of every
 communication: calls, WhatsApp, emails sent from here, replies and notes.
 
-Kept apart from the HCP/KOL directory on purpose: these are outreach contacts,
-not assessed KOL profiles.
+This is the KOL Database: the one place doctors are added. Advisory boards pick
+from it, and a doctor's login (DrAccount) belongs to a record here. Assessed HCP
+profiles stay separate.
 """
 import re
 from datetime import datetime
 
 from sqlalchemy import Column, Integer, String, Text, DateTime, Boolean, ForeignKey
+from sqlalchemy.dialects.mysql import MEDIUMTEXT
 
 from app.core.database import Base
+from app.models.org import MemberOwned
+
+# A designed HTML emailer is easily larger than MySQL's 64 KB TEXT.
+LongBody = Text().with_variant(MEDIUMTEXT(), "mysql")
 
 
-class DrContact(Base):
+class DrContact(MemberOwned, Base):
     __tablename__ = "dr_contacts"
 
     id = Column(Integer, primary_key=True, index=True, autoincrement=True)
@@ -27,6 +33,7 @@ class DrContact(Base):
     last_name = Column(String(100), nullable=True)
     speciality = Column(String(255), nullable=True)
     region = Column(String(255), nullable=True, index=True)
+    institution = Column(String(255), nullable=True)   # hospital / affiliation
     email = Column(String(320), nullable=True, index=True)
     phone = Column(String(64), nullable=True)
     # interested | not_interested | awaiting | invalid | no_contact | new
@@ -39,7 +46,7 @@ class DrContact(Base):
     updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow, nullable=False)
 
 
-class DrEmailTemplate(Base):
+class DrEmailTemplate(MemberOwned, Base):
     __tablename__ = "dr_email_templates"
 
     id = Column(Integer, primary_key=True, index=True, autoincrement=True)
@@ -48,7 +55,8 @@ class DrEmailTemplate(Base):
     # Email type: Email, Newsletter, Invitation, … or any type the user adds.
     kind = Column(String(50), nullable=False, default="Email")
     subject = Column(String(500), nullable=False)
-    body = Column(Text, nullable=False)          # text with {{placeholders}}; blank lines = paragraphs
+    body = Column(LongBody, nullable=False)      # {{placeholders}}, [[image:ID]], [[poll:ID]]
+    body_format = Column(String(10), nullable=False, default="text", server_default="text")   # text | html
     attachments = Column(Text, nullable=True)    # JSON list of DrAttachment ids sent with this template
     created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
     updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow, nullable=False)
@@ -64,17 +72,33 @@ class DrCommunication(Base):
     email_type = Column(String(50), nullable=True)     # for emails sent from here: the type used
     direction = Column(String(10), nullable=False, default="out")   # out | in
     subject = Column(String(500), nullable=True)
-    body = Column(Text, nullable=True)
+    body = Column(LongBody, nullable=True)             # as sent, without tracking (see services/dr_email)
     success = Column(Boolean, nullable=False, default=True)
     error = Column(Text, nullable=True)
     email_log_id = Column(Integer, ForeignKey("email_logs.id", ondelete="SET NULL"), nullable=True)
     template_id = Column(Integer, ForeignKey("dr_email_templates.id", ondelete="SET NULL"), nullable=True)
+    conference_id = Column(Integer, ForeignKey("conferences.id", ondelete="SET NULL"), nullable=True, index=True)
     attachments = Column(Text, nullable=True)          # JSON [{id, name}] of files attached to this email
+    track_token = Column(String(64), nullable=True, unique=True, index=True)   # in this email's links
     created_by = Column(Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
     occurred_at = Column(DateTime, default=datetime.utcnow, nullable=False, index=True)
 
 
-class DrAttachment(Base):
+class DrEmailEvent(Base):
+    """What a doctor did with an email sent from here: opened it, clicked a link, or
+    answered a poll in it. No IP address or device details are kept."""
+    __tablename__ = "dr_email_events"
+
+    id = Column(Integer, primary_key=True, index=True, autoincrement=True)
+    comm_id = Column(Integer, ForeignKey("dr_communications.id", ondelete="CASCADE"), nullable=False, index=True)
+    kind = Column(String(10), nullable=False)          # open | click | vote
+    detail = Column(Text, nullable=True)               # the link clicked, or the answers given
+    poll_id = Column(Integer, nullable=True, index=True)
+    vote_id = Column(Integer, nullable=True)           # poll_votes.id, so a changed answer replaces it
+    created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
+
+
+class DrAttachment(MemberOwned, Base):
     """A file uploaded for Dr Communications emails: attached to an email, or (images)
     shown inside the message through its public link."""
     __tablename__ = "dr_attachments"

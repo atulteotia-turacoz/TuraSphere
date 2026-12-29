@@ -1,23 +1,25 @@
 import React, { useEffect, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { X } from 'lucide-react';
+import { usePermissions } from '../../services/permissions';
 import { BrandWordmark, BrandMark } from './BrandLogo';
 import {
   IconDashboard, IconBoard, IconDoc, IconBars, IconLive, IconUsers,
-  IconMail, IconClip, IconLink, IconUserSearch, IconGear, IconHelp,
+  IconMail, IconClip, IconLink, IconUserSearch, IconCalendar, IconGear, IconHelp,
   IconBook, IconChat, IconBookmark, IconChevronDown,
 } from './NavIcons';
 
 const KOL_OPEN_KEY = 'turaquant-kol-nav-open';
 
-// The four tabs of the KOL page (/assessments), shown as sub-items under KOL.
+// The tabs of the KOL page (/assessments), shown as sub-items under KOL.
 // Routes are unchanged — each one is the page's existing ?tab= value. `needs`
 // mirrors the entitlement check AssessmentsListPage applies to the same tab.
 const KOL_SUB = [
-  { tab: 'dr-comms', label: 'KOL Database', icon: IconMail },
-  { tab: 'assessments', label: 'KOL Assessment', icon: IconClip },
-  { tab: 'form-links', label: 'KOL Assessment Forms', icon: IconLink, needs: 'assessment_forms' },
-  { tab: 'find-kols', label: 'Find New KOLs', icon: IconUserSearch, needs: 'find_kols' },
+  { tab: 'dr-comms', label: 'KOL Database', icon: IconMail, perm: 'kol_database.view' },
+  { tab: 'assessments', label: 'KOL Assessment', icon: IconClip, needs: ['assessments', 'assessment_forms'], perm: 'assessments.view' },
+  { tab: 'form-links', label: 'KOL Assessment Forms', icon: IconLink, needs: ['assessment_forms'], perm: 'assessment_forms.view' },
+  { tab: 'find-kols', label: 'Find New KOLs', icon: IconUserSearch, needs: ['find_kols'], perm: 'find_kols.view' },
+  { tab: 'conferences', label: 'Conference Calendar', icon: IconCalendar, perm: 'conferences.view' },
 ];
 const KOL_TAB_KEYS = KOL_SUB.map((k) => k.tab);
 const kolHref = (tab) => (tab === 'assessments' ? '/assessments' : `/assessments?tab=${tab}`);
@@ -43,8 +45,9 @@ const NAV_GROUPS = [
       // One entry, not two: "Assessment Forms" pointed at the SAME /assessments
       // path, and the forms live there as a tab (?tab=form-links). `altSlugs`
       // keeps the link reachable for an account granted only assessment_forms —
-      // without it the nav filter would hide their only route to the page.
-      { slug: 'assessments', altSlugs: ['assessment_forms'], path: '/assessments', label: 'KOL', icon: IconUsers, sub: KOL_SUB },
+      // without it the nav filter would hide their only route to the page. Boards pick
+      // their doctors from the KOL Database, so advisory_boards needs it too.
+      { slug: 'assessments', altSlugs: ['assessment_forms', 'find_kols', 'advisory_boards'], path: '/assessments', label: 'KOL', icon: IconUsers, sub: KOL_SUB },
     ],
   },
   {
@@ -101,10 +104,13 @@ export default function Sidebar({ collapsed, drawerOpen, onCloseDrawer, allowedS
     });
   };
 
-  const showKolSub = (k) => !k.needs || allowedServices === null || allowedServices.includes(k.needs);
+  const { can, isMember, isOrgAdmin } = usePermissions();
+  // A team member's menu follows their roles; an account's own menu follows its modules.
+  const showKolSub = (k) => (isMember ? can(k.perm) : !k.needs || allowedServices === null || k.needs.some((s) => allowedServices.includes(s)));
   // `allowedServices` is the EFFECTIVE set from the API (granted ∩ selected).
   // null still means unrestricted, for admins and legacy accounts.
   const showService = (item) => {
+    if (isMember) return item.sub ? item.sub.some(showKolSub) : can(`${item.slug}.view`);
     if (allowedServices === null) return true;   // unrestricted: admins, legacy accounts
     const slugs = [item.slug, ...(item.altSlugs || [])];
     return slugs.some((s) => allowedServices.includes(s));
@@ -226,6 +232,16 @@ export default function Sidebar({ collapsed, drawerOpen, onCloseDrawer, allowedS
             <IconGear size={20} />
             <span className="sidebar-label">My Account</span>
           </Link>
+          {isOrgAdmin && (
+            <Link
+              to="/team"
+              className={`sidebar-link${isActive('/team') ? ' active' : ''}`}
+              title={collapsed ? 'Users & Roles' : undefined}
+            >
+              <IconUsers size={20} />
+              <span className="sidebar-label">Users &amp; Roles</span>
+            </Link>
+          )}
         </nav>
 
         {/* The rail read as mostly empty space below the nav. A support link

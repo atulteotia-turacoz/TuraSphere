@@ -289,7 +289,7 @@ export default function PollingPage() {
     <div className="page container">
       <div className="page-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
         <div><h1 className="sr-only">Polling</h1><p style={{ color: 'var(--color-text-secondary)' }}>Create polls, share links, and collect votes</p></div>
-        <button className="btn btn-primary" onClick={() => setShowCreate(!showCreate)}><Plus size={16} /> Create Poll</button>
+        <button data-perm="polling.create" className="btn btn-primary" onClick={() => setShowCreate(!showCreate)}><Plus size={16} /> Create Poll</button>
       </div>
 
       {error && (
@@ -413,7 +413,7 @@ export default function PollingPage() {
             { value: 'votes', label: 'Most votes' },
             { value: 'title', label: 'Title A–Z' },
           ]}
-          onExport={exportCsv} exportDisabled={visible.length === 0}
+          onExport={exportCsv} exportPerm="polling.export" exportDisabled={visible.length === 0}
           showing={visible.length} totalCount={polls.length} noun="polls"
           onClear={clearFilters} filtersActive={filtersActive}
         />
@@ -427,7 +427,7 @@ export default function PollingPage() {
           </div>
           <h3 style={{ marginBottom: 6 }}>No Polls Yet</h3>
           <p style={{ color: 'var(--color-text-secondary)', marginBottom: 20 }}>Create your first poll to start collecting votes.</p>
-          <button className="btn btn-primary" onClick={() => setShowCreate(true)}><Plus size={16} /> Create Your First Poll</button>
+          <button data-perm="polling.create" className="btn btn-primary" onClick={() => setShowCreate(true)}><Plus size={16} /> Create Your First Poll</button>
         </div>
       ) : (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
@@ -453,11 +453,11 @@ export default function PollingPage() {
                     </div>
                   </div>
                   <div style={{ display: 'flex', gap: 4, flexShrink: 0 }}>
-                    <button className="btn btn-sm btn-outline" onClick={() => isEditing ? cancelEdit() : startEdit(p)}>
+                    <button data-perm="polling.edit" className="btn btn-sm btn-outline" onClick={() => isEditing ? cancelEdit() : startEdit(p)}>
                       <Edit3 size={13} /> {isEditing ? 'Cancel' : 'Edit'}
                     </button>
                     <button className="btn btn-sm btn-outline" onClick={() => viewResults(p.id)}><BarChart3 size={13} /> {isExpanded ? 'Hide' : 'Results'}</button>
-                    <button className="btn btn-sm btn-outline" onClick={() => navigate(`/live-polls/${p.id}`)}
+                    <button data-perm="polling.edit" className="btn btn-sm btn-outline" onClick={() => navigate(`/live-polls/${p.id}`)}
                       title="Run this poll live: presenter screen, PowerPoint, join code">
                       <Presentation size={13} /> Present
                     </button>
@@ -465,10 +465,10 @@ export default function PollingPage() {
                       {copiedId === p.token ? <><CheckCircle size={12} style={{ color: 'var(--color-success)' }} /> Copied</> : <><Link2 size={12} /> Link</>}
                     </button>
                     {p.status === 'active' && <button className="btn btn-sm btn-ghost" onClick={() => window.open(`/poll/${p.token}`, '_blank')}><Eye size={13} /></button>}
-                    <button className="btn btn-sm btn-ghost" onClick={() => handleToggle(p)}>
+                    <button data-perm="polling.edit" className="btn btn-sm btn-ghost" onClick={() => handleToggle(p)}>
                       {p.status === 'active' ? <ToggleRight size={14} style={{ color: 'var(--color-success)' }} /> : <ToggleLeft size={14} />}
                     </button>
-                    <button className="btn btn-sm btn-ghost" onClick={() => handleDelete(p.id)} style={{ color: 'var(--color-text-light)' }}
+                    <button data-perm="polling.delete" className="btn btn-sm btn-ghost" onClick={() => handleDelete(p.id)} style={{ color: 'var(--color-text-light)' }}
                       onMouseEnter={e => e.currentTarget.style.color = 'var(--color-error)'} onMouseLeave={e => e.currentTarget.style.color = 'var(--color-text-light)'}><Trash2 size={13} /></button>
                   </div>
                 </div>
@@ -604,7 +604,7 @@ export default function PollingPage() {
                         })}
                         <div style={{ fontSize: '0.82rem', color: 'var(--color-text-light)', marginBottom: 12 }}>Total: <strong>{pollResults.total_votes}</strong> votes</div>
                         {pollResults.total_votes > 0 && (
-                          <button className="btn btn-sm btn-outline" onClick={exportCSV} style={{ marginBottom: 12 }}><FileText size={13} /> Export CSV</button>
+                          <button data-perm="polling.export" className="btn btn-sm btn-outline" onClick={exportCSV} style={{ marginBottom: 12 }}><FileText size={13} /> Export CSV</button>
                         )}
                         {(pollResults.votes || []).length > 0 && (
                           <div style={{ maxHeight: 200, overflowY: 'auto' }}>
@@ -626,7 +626,7 @@ export default function PollingPage() {
                                         return <td key={qi}>{selList.map(idx => opts[idx]).join(', ') || '--'}</td>;
                                       })}
                                       <td style={{ whiteSpace: 'nowrap', color: 'var(--color-text-light)' }}>{new Date(v.created_at).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })}</td>
-                                      <td><button className="btn btn-sm btn-ghost" onClick={async () => { await deletePollVote(p.id, v.id); viewResults(p.id); await fetchPolls(); }}
+                                      <td><button data-perm="polling.delete" className="btn btn-sm btn-ghost" onClick={async () => { await deletePollVote(p.id, v.id); viewResults(p.id); await fetchPolls(); }}
                                         style={{ color: 'var(--color-text-light)', padding: 2 }}
                                         onMouseEnter={e => e.currentTarget.style.color = 'var(--color-error)'} onMouseLeave={e => e.currentTarget.style.color = 'var(--color-text-light)'}><Trash2 size={12} /></button></td>
                                     </tr>

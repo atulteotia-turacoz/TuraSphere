@@ -132,7 +132,7 @@ export default function SurveyResultsPage() {
           </div>
           <h3 style={{ marginBottom: 6 }}>No Responses Yet</h3>
           <p style={{ color: 'var(--color-text-secondary)', marginBottom: 16 }}>Share your survey link to start collecting responses.</p>
-          <button className="btn btn-outline" onClick={() => navigate(`/surveys/${id}/edit`)}>
+          <button data-perm="surveys.edit" className="btn btn-outline" onClick={() => navigate(`/surveys/${id}/edit`)}>
             <ArrowLeft size={14} /> Back to Editor
           </button>
         </div>
@@ -166,7 +166,7 @@ export default function SurveyResultsPage() {
                   </div>
                 </div>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                  <button className="btn btn-sm btn-ghost" onClick={e => { e.stopPropagation(); handleDeleteResponse(r.id); }}
+                  <button data-perm="surveys.delete" className="btn btn-sm btn-ghost" onClick={e => { e.stopPropagation(); handleDeleteResponse(r.id); }}
                     style={{ color: 'var(--color-text-light)' }} title="Delete"
                     onMouseEnter={e => e.currentTarget.style.color = 'var(--color-error)'}
                     onMouseLeave={e => e.currentTarget.style.color = 'var(--color-text-light)'}>
@@ -260,7 +260,7 @@ export default function SurveyResultsPage() {
                       {new Date(r.submitted_at).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })}
                     </td>
                     <td>
-                      <button className="btn btn-sm btn-ghost" onClick={() => handleDeleteResponse(r.id)}
+                      <button data-perm="surveys.delete" className="btn btn-sm btn-ghost" onClick={() => handleDeleteResponse(r.id)}
                         style={{ color: 'var(--color-text-light)', padding: 4 }} title="Delete response"
                         onMouseEnter={e => e.currentTarget.style.color = 'var(--color-error)'}
                         onMouseLeave={e => e.currentTarget.style.color = 'var(--color-text-light)'}>

@@ -14,6 +14,7 @@ import {
 import {
   listSurveys, createSurvey, deleteSurvey, updateSurvey, uploadSurveyImage,
 } from '../services/api';
+import { usePermissions } from '../services/permissions';
 
 const API_BASE = process.env.REACT_APP_API_URL || 'http://localhost:8000';
 const BACKEND_URL = API_BASE.replace('/api/v1', '');
@@ -55,6 +56,7 @@ function StatusBadge({ status }) {
 }
 
 export default function SurveysPage() {
+  const { can } = usePermissions();
   const navigate = useNavigate();
   const [surveys, setSurveys] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -167,7 +169,7 @@ export default function SurveysPage() {
           <h1 className="sr-only">Surveys</h1>
           <p style={{ color: 'var(--color-text-secondary)' }}>Create surveys, share links, and collect responses</p>
         </div>
-        <button className="btn btn-primary" onClick={() => setShowCreate(!showCreate)}>
+        <button data-perm="surveys.create" className="btn btn-primary" onClick={() => setShowCreate(!showCreate)}>
           <Plus size={16} /> Create Survey
         </button>
       </div>
@@ -294,7 +296,7 @@ export default function SurveysPage() {
           </div>
           <h3 style={{ marginBottom: 6 }}>No Surveys Yet</h3>
           <p style={{ color: 'var(--color-text-secondary)', marginBottom: 20 }}>Create your first survey to start collecting responses.</p>
-          <button className="btn btn-primary" onClick={() => setShowCreate(true)}>
+          <button data-perm="surveys.create" className="btn btn-primary" onClick={() => setShowCreate(true)}>
             <Plus size={16} /> Create Your First Survey
           </button>
         </div>
@@ -318,7 +320,7 @@ export default function SurveysPage() {
                       <div style={{ flex: 1, minWidth: 0 }}>
                         <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                           <span style={{ fontWeight: 600, fontSize: '0.95rem', color: 'var(--color-text)', cursor: 'pointer', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}
-                            onClick={() => navigate(`/surveys/${s.id}/edit`)}>
+                            onClick={() => navigate(`/surveys/${s.id}/${can('surveys.edit') ? 'edit' : 'results'}`)}>
                             {s.title}
                           </span>
                           <StatusBadge status={s.status} />
@@ -349,7 +351,7 @@ export default function SurveysPage() {
                       </div>
 
                       <div style={{ display: 'flex', gap: 4, alignItems: 'center', flexShrink: 0 }}>
-                        <button className="btn btn-sm btn-outline" onClick={() => navigate(`/surveys/${s.id}/edit`)} title="Edit survey">
+                        <button data-perm="surveys.edit" className="btn btn-sm btn-outline" onClick={() => navigate(`/surveys/${s.id}/edit`)} title="Edit survey">
                           <Edit3 size={13} /> Edit
                         </button>
                         {s.response_count > 0 && (
@@ -365,11 +367,11 @@ export default function SurveysPage() {
                             <Eye size={13} />
                           </button>
                         )}
-                        <button className="btn btn-sm btn-ghost" onClick={() => handleToggleStatus(s)}
+                        <button data-perm="surveys.edit" className="btn btn-sm btn-ghost" onClick={() => handleToggleStatus(s)}
                           title={s.status === 'active' ? 'Close survey' : 'Activate survey'}>
                           {s.status === 'active' ? <ToggleRight size={14} style={{ color: 'var(--color-success)' }} /> : <ToggleLeft size={14} />}
                         </button>
-                        <button className="btn btn-sm btn-ghost" onClick={() => handleDelete(s.id)} title="Delete"
+                        <button data-perm="surveys.delete" className="btn btn-sm btn-ghost" onClick={() => handleDelete(s.id)} title="Delete"
                           style={{ color: 'var(--color-text-light)' }}
                           onMouseEnter={e => e.currentTarget.style.color = 'var(--color-error)'}
                           onMouseLeave={e => e.currentTarget.style.color = 'var(--color-text-light)'}>

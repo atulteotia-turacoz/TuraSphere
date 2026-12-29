@@ -166,7 +166,7 @@ export default function LivePollWorkspace() {
           </div>
         </div>
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-          <button className="btn btn-outline" onClick={downloadPptx} disabled={downloading || !questions.length}>
+          <button data-perm="polling.export" className="btn btn-outline" onClick={downloadPptx} disabled={downloading || !questions.length}>
             {downloading ? <Loader size={15} className="spinning" /> : <Download size={15} />} PowerPoint
           </button>
           <button className="btn btn-primary" onClick={() => window.open(presentUrl, '_blank')} disabled={!questions.length}>
@@ -302,7 +302,7 @@ export default function LivePollWorkspace() {
             <>On a question slide, click <strong>Show live results</strong>. The question goes live and results appear.</>,
           ]} />
           <div className="lp-card-actions">
-            <button className="btn btn-sm btn-primary" onClick={downloadPptx} disabled={downloading || !questions.length}>
+            <button data-perm="polling.export" className="btn btn-sm btn-primary" onClick={downloadPptx} disabled={downloading || !questions.length}>
               {downloading ? <Loader size={13} className="spinning" /> : <Download size={13} />} Download .pptx
             </button>
             <button className="btn btn-sm btn-outline" onClick={() => window.open(presentUrl, '_blank')} disabled={!questions.length}>

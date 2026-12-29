@@ -33,25 +33,26 @@ class MeetingParticipant(Base):
         UniqueConstraint("meeting_id", "user_id", name="uq_meeting_participant_user"),
         UniqueConstraint("meeting_id", "hcp_id", name="uq_meeting_participant_hcp"),
         UniqueConstraint("meeting_id", "board_kol_id", name="uq_meeting_participant_board_kol"),
+        UniqueConstraint("meeting_id", "dr_contact_id", name="uq_meeting_participant_dr_contact"),
     )
 
     id = Column(Integer, primary_key=True, index=True, autoincrement=True)
     meeting_id = Column(Integer, ForeignKey("board_meetings.id", ondelete="CASCADE"), nullable=False, index=True)
-    # Exactly one of these three identifies the person:
+    # Exactly one of these identifies the person:
+    #   dr_contact_id  — a doctor from the KOL Database (`dr_contacts`); what boards use
     #   user_id        — a real platform user (`users`)
     #   participant_id — a contact-book entry (`participants`), no login
     #   hcp_id         — a KOL/advisor from the HCP directory (`hcp_profiles`)
-    #   board_kol_id   — a KOL from the advisory-board module's own list (`board_kols`)
+    #   board_kol_id   — the boards' old KOL list (`board_kols`), before the KOL Database
     # `hcp_id` is the advisory-board case: the expert IS their KOL record, so the
     # participant dashboard can show affiliations / years of experience and link
     # the expert roster to the real profile page (/hcp/:id). The other two remain
     # for platform teammates and ad-hoc contacts.
     user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=True, index=True)
     hcp_id = Column(Integer, ForeignKey("hcp_profiles.id", ondelete="CASCADE"), nullable=True, index=True)
-    # An expert from the advisory-board module's OWN KOL list — someone with no
-    # HCP profile at all (external advisor, client-side attendee). Same idea as
-    # hcp_id: the expert IS their directory record, just the other directory.
     board_kol_id = Column(Integer, ForeignKey("board_kols.id", ondelete="CASCADE"), nullable=True, index=True)
+
+    dr_contact_id = Column(Integer, ForeignKey("dr_contacts.id", ondelete="CASCADE"), nullable=True, index=True)
 
     role = Column(Enum(ParticipantRole), default=ParticipantRole.participant, nullable=False)
     invite_status = Column(Enum(InviteStatus), default=InviteStatus.pending, nullable=False)
@@ -81,3 +82,4 @@ class MeetingParticipant(Base):
     user = relationship("User", foreign_keys=[user_id])
     hcp = relationship("HCPProfile", foreign_keys=[hcp_id])
     board_kol = relationship("BoardKol", foreign_keys=[board_kol_id])
+    dr_contact = relationship("DrContact", foreign_keys=[dr_contact_id])

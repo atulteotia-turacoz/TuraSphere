@@ -1,9 +1,9 @@
 from fastapi import APIRouter
-from app.api.endpoints import kol_tiers
+from app.api.endpoints import kol_tiers, team
 from app.api.endpoints import (
     auth, hcp, assessment, admin, configuration, plans, subscription,
     assessment_parameters, master_data, form_links, surveys, polls, kol_directory,
-    dr_communications,
+    dr_communications, dr_accounts, dr_projects, doctor_portal, conferences,
     twitter_config, kol_scrape, ctri, search_integrations,
     account_config, admin_config, board_sections,
     # MABM (Medical Advisory Board Meeting) module
@@ -16,6 +16,7 @@ from app.api.endpoints import (
 
 api_router = APIRouter()
 api_router.include_router(auth.router)
+api_router.include_router(team.router)
 api_router.include_router(ctri.router)
 api_router.include_router(hcp.router)
 api_router.include_router(assessment.router)
@@ -31,6 +32,10 @@ api_router.include_router(form_links.router)
 api_router.include_router(surveys.router)
 api_router.include_router(polls.router)
 api_router.include_router(dr_communications.router)
+api_router.include_router(dr_accounts.router)
+api_router.include_router(dr_projects.router)
+api_router.include_router(doctor_portal.router)
+api_router.include_router(conferences.router)
 api_router.include_router(kol_directory.router)
 api_router.include_router(kol_scrape.router)
 api_router.include_router(twitter_config.router)

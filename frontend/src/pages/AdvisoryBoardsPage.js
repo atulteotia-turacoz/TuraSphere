@@ -1,11 +1,10 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { LayoutDashboard, Briefcase, Users, BookOpen, DollarSign, Calendar, Settings } from 'lucide-react';
+import { LayoutDashboard, Briefcase, BookOpen, DollarSign, Calendar, Settings } from 'lucide-react';
 import { getMe } from '../services/api';
 import OverviewTab        from './advisoryBoards/OverviewTab';
 import BoardsTab          from './advisoryBoards/BoardsTab';
 import MeetingsTab        from './advisoryBoards/MeetingsTab';
 import MeetingDetail      from './advisoryBoards/MeetingDetail';
-import KolsTab            from './advisoryBoards/KolsTab';
 import ServicesCatalogTab from './advisoryBoards/ServicesCatalogTab';
 import PricingTab         from './advisoryBoards/PricingTab';
 import MabmAdminTab       from './advisoryBoards/MabmAdminTab';
@@ -15,7 +14,6 @@ const TABS = [
   { id: 'overview',   label: 'Overview',         icon: LayoutDashboard },
   { id: 'boards',     label: 'Advisory Boards',  icon: Briefcase },
   { id: 'meetings',   label: 'Meetings',         icon: Calendar },
-  { id: 'kols',       label: 'KOLs',             icon: Users },
   { id: 'catalog',    label: 'Services Catalog', icon: BookOpen },
   { id: 'pricing',    label: 'Pricing',          icon: DollarSign, adminOnly: true },
   { id: 'mabm-admin', label: 'MABM Admin',       icon: Settings,   superAdminOnly: true },
@@ -133,11 +131,10 @@ export default function AdvisoryBoardsPage() {
       {tab === 'overview' && <OverviewTab onOpenBoard={syncBoard} onTab={goTab} />}
       {tab === 'boards'   && <BoardsTab initialBoardId={boardId} onSelectionChange={syncBoard}
                                         initialSection={boardSection} onSectionChange={syncBoardSection}
-                                        meId={me?.id} isPlatformAdmin={isAdmin} />}
+                                        meId={me?.org_owner_id || me?.id} isPlatformAdmin={isAdmin} />}
       {tab === 'meetings' && (meetingId
         ? <MeetingDetail meetingId={meetingId} onBack={closeMeeting} />
         : <MeetingsTab onOpenMeeting={openMeeting} />)}
-      {tab === 'kols'       && <KolsTab />}
       {tab === 'catalog'    && <ServicesCatalogTab />}
       {tab === 'pricing'    && isAdmin && <PricingTab canEdit={isAdmin} />}
       {tab === 'mabm-admin' && isSuperAdmin && <MabmAdminTab />}

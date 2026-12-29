@@ -1,17 +1,21 @@
 import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
+import { Link } from 'react-router-dom';
 import {
   Search, Upload, Plus, Mail, Send, X, Phone, MessageCircle, StickyNote, FileText, Loader,
   AlertCircle, CheckCircle, Trash2, Edit3, ArrowDownLeft, ArrowUpRight, MapPin, Newspaper,
-  BellOff, Eye, RotateCw, Paperclip, Image as ImageIcon, History, Download,
+  BellOff, Building2, Eye, KeyRound, RotateCw, Paperclip, Image as ImageIcon, History, Download, Monitor, Smartphone,
 } from 'lucide-react';
 import Pagination from '../components/Pagination';
 import {
   listDrContacts, createDrContact, updateDrContact, deleteDrContact, importDrContacts,
-  listDrCommunications, logDrCommunication, deleteDrCommunication,
+  listDrCommunications, logDrCommunication, deleteDrCommunication, listDrProjects,
   listDrTemplates, createDrTemplate, updateDrTemplate, deleteDrTemplate, previewDrEmail, sendDrEmail,
   listDrEmailTypes, listDrFailedEmails, resendDrEmails, uploadDrAttachment, drFileUrl,
-  listDrEmailLog, getDrCommunication, exportDrContacts, exportDrEmailLog,
+  getDrAccount, updateDrAccount, listDrEmailLog, getDrCommunication, exportDrContacts, exportDrEmailLog, listPolls,
 } from '../services/api';
+import { usePermissions } from '../services/permissions';
+import DoctorLoginModal from './DoctorLoginModal';
+import DoctorProjects from './DoctorProjects';
 
 /**
  * Assessments → Dr Communications. An outreach list of doctors (import the calling
@@ -19,7 +23,7 @@ import {
  * and each doctor's full communication timeline.
  */
 
-const STATUS = {
+export const STATUS = {
   new: { label: 'New', color: 'var(--color-text-secondary)', bg: 'var(--color-surface-raised)' },
   interested: { label: 'Interested', color: 'var(--color-success-text)', bg: 'var(--color-success-bg)' },
   awaiting: { label: 'Awaiting response', color: 'var(--color-warning-text)', bg: 'var(--color-warning-bg)' },
@@ -60,7 +64,7 @@ function fmtDate(iso, withTime = false) {
     : { day: 'numeric', month: 'short', year: 'numeric' });
 }
 
-function Modal({ title, onClose, children, footer, width = 560 }) {
+export function Modal({ title, onClose, children, footer, width = 560 }) {
   return (
     <div className="modal-overlay" onClick={onClose}>
       <div className="modal" onClick={e => e.stopPropagation()} style={{ maxWidth: width }}>
@@ -250,7 +254,7 @@ function ImportModal({ onClose, onDone }) {
 function DoctorForm({ initial, onClose, onSaved }) {
   const [form, setForm] = useState({
     title: initial ? (initial.title || '') : 'Dr', first_name: initial?.first_name || initial?.name || '',
-    middle_name: initial?.middle_name || '', last_name: initial?.last_name || '', speciality: initial?.speciality || '', region: initial?.region || '',
+    middle_name: initial?.middle_name || '', last_name: initial?.last_name || '', speciality: initial?.speciality || '', region: initial?.region || '', institution: initial?.institution || '',
     email: initial?.email || '', phone: initial?.phone || '', status: initial?.status || 'new',
     status_note: initial?.status_note || '',
   });
@@ -286,6 +290,7 @@ function DoctorForm({ initial, onClose, onSaved }) {
         </div>
         <div><label className="form-label">Speciality</label><input className="form-control" value={form.speciality} onChange={set('speciality')} /></div>
         <div><label className="form-label">Region</label><input className="form-control" value={form.region} onChange={set('region')} /></div>
+        <div style={{ gridColumn: '1 / -1' }}><label className="form-label">Hospital / institution</label><input className="form-control" value={form.institution} onChange={set('institution')} /></div>
         <div><label className="form-label">Email</label><input className="form-control" type="email" value={form.email} onChange={set('email')} /></div>
         <div><label className="form-label">Contact no.</label><input className="form-control" value={form.phone} onChange={set('phone')} /></div>
         <div>
@@ -301,24 +306,181 @@ function DoctorForm({ initial, onClose, onSaved }) {
   );
 }
 
+// ── Message: plain text or a designed HTML emailer, with polls ──
+
+const STARTER_HTML = `<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+</head>
+<body style="margin:0;padding:0;background:#f1f5f9;">
+  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
+    <tr><td align="center" style="padding:24px 12px;">
+      <table role="presentation" width="600" cellpadding="0" cellspacing="0" border="0" style="width:100%;max-width:600px;background:#ffffff;">
+        <tr><td style="padding:24px 32px;background:#2a7a3b;color:#ffffff;font-family:Arial,sans-serif;font-size:22px;font-weight:bold;">Your headline</td></tr>
+        <tr><td style="padding:28px 32px;font-family:Arial,sans-serif;font-size:15px;line-height:24px;color:#1f2937;">
+          <p style="margin:0 0 16px;">Dear Dr. {{last_name}},</p>
+          <p style="margin:0 0 24px;">Write your message here.</p>
+          <a href="https://www.example.com" style="display:inline-block;padding:12px 24px;background:#2a7a3b;color:#ffffff;text-decoration:none;font-weight:bold;border-radius:6px;">Read more</a>
+        </td></tr>
+      </table>
+    </td></tr>
+  </table>
+</body>
+</html>`;
+
+const insertAt = (el, value, text) => {
+  const a = el ? el.selectionStart : value.length;
+  const b = el ? el.selectionEnd : value.length;
+  requestAnimationFrame(() => { if (el) { el.focus(); el.selectionStart = el.selectionEnd = a + text.length; } });
+  return value.slice(0, a) + text + value.slice(b);
+};
+
+function InsertPoll({ onInsert }) {
+  const [polls, setPolls] = useState([]);
+  useEffect(() => { listPolls().then(r => setPolls(r.data || [])).catch(() => setPolls([])); }, []);
+  return (
+    <select className="form-control" value="" aria-label="Insert a poll" onChange={e => e.target.value && onInsert(e.target.value)}
+      style={{ width: 'auto', maxWidth: 230, height: 28, padding: '2px 32px 2px 8px', fontSize: '0.76rem' }}>
+      <option value="">{polls.length ? 'Insert poll…' : 'No polls yet (create one in Polling)'}</option>
+      {polls.map(p => <option key={p.id} value={p.id}>{p.title}{p.status !== 'active' ? ` (${p.status}, not open)` : ''}</option>)}
+    </select>
+  );
+}
+
+function MessageField({ form, onChange, rows, label }) {
+  const ref = useRef(null);
+  const fileRef = useRef(null);
+  const [fileError, setFileError] = useState('');
+  const isHtml = form.body_format === 'html';
+  const setBody = (body) => onChange({ body });
+  const insert = (text) => setBody(insertAt(ref.current, form.body, text));
+  const canReplace = () => !form.body.trim() || window.confirm('Replace the current message?');
+
+  const loadFile = async (file) => {
+    if (!file) return;
+    setFileError('');
+    try {
+      const body = await file.text();
+      if (!body.trim()) setFileError(`${file.name} is empty.`);
+      else if (canReplace()) onChange({ body, body_format: 'html' });
+    } catch {   // e.g. a OneDrive / iCloud file that is not downloaded, or no permission
+      setFileError(`Your browser could not read ${file.name}. If it is in OneDrive or iCloud, download it to this computer first, or copy it to Downloads and choose it again. You can also paste the HTML below.`);
+    } finally { if (fileRef.current) fileRef.current.value = ''; }
+  };
+
+  return (
+    <div style={{ marginTop: 12 }}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', marginBottom: 6 }}>
+        <span className="form-label" style={{ margin: 0 }}>{label}</span>
+        <div role="group" aria-label="Message format" style={{ display: 'flex', gap: 4 }}>
+          {[['text', 'Plain text'], ['html', 'HTML emailer']].map(([k, l]) => (
+            <button key={k} type="button" aria-pressed={form.body_format === k} className={`btn btn-sm ${form.body_format === k ? 'btn-primary' : 'btn-outline'}`}
+              style={{ padding: '3px 10px', fontSize: '0.78rem' }} onClick={() => onChange({ body_format: k })}>{l}</button>
+          ))}
+        </div>
+        {isHtml && (
+          <div style={{ display: 'flex', gap: 4, marginLeft: 'auto' }}>
+            <button type="button" className="btn btn-sm btn-ghost" onClick={() => fileRef.current?.click()}><Upload size={13} /> Upload .html</button>
+            <button type="button" className="btn btn-sm btn-ghost" onClick={() => canReplace() && setBody(STARTER_HTML)}>Use starter design</button>
+            <input ref={fileRef} type="file" accept=".html,.htm" style={{ display: 'none' }} onChange={e => loadFile(e.target.files?.[0])} />
+          </div>
+        )}
+      </div>
+      {isHtml && fileError && <div className="alert alert-error" role="alert" style={{ marginBottom: 8 }}>{fileError}</div>}
+      <textarea ref={ref} className="form-control" rows={rows} value={form.body} onChange={e => setBody(e.target.value)} aria-label="Message" spellCheck={!isHtml}
+        placeholder={isHtml ? 'Paste your HTML here, upload an .html file, or use the starter design.' : 'Dear Dr. {{last_name}},\n\nThank you for speaking with our team…\n\nRegards,\nTuracoz'}
+        style={isHtml ? { fontFamily: 'ui-monospace, Menlo, Consolas, monospace', fontSize: '0.8rem', lineHeight: 1.5 } : { fontFamily: 'inherit' }} />
+      <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center', marginTop: 6, fontSize: '0.78rem', color: 'var(--color-text-light)' }}>
+        Insert: {PLACEHOLDERS.map(p => (
+          <button key={p} type="button" className="btn btn-sm btn-ghost" style={{ padding: '2px 8px', fontSize: '0.76rem' }} onClick={() => insert(p)}>{p}</button>
+        ))}
+        <InsertImageButton textareaRef={ref} value={form.body} onChange={setBody} />
+        <InsertPoll onInsert={(id) => insert(isHtml ? `[[poll:${id}]]` : `\n\n[[poll:${id}]]\n\n`)} />
+      </div>
+    </div>
+  );
+}
+
+// The email as the doctor will see it, refreshed while typing.
+function LivePreview({ payload, height = 420 }) {
+  const [data, setData] = useState(null);
+  const [error, setError] = useState('');
+  const [mobile, setMobile] = useState(false);
+  const key = JSON.stringify(payload);
+  const empty = !payload.body.trim();
+
+  useEffect(() => {
+    if (empty) { setData(null); setError(''); return undefined; }
+    let live = true;
+    const t = setTimeout(() => {
+      previewDrEmail(JSON.parse(key))
+        .then(r => { if (live) { setData(r.data); setError(''); } })
+        .catch(err => { if (live) setError(errText(err, 'Could not build the preview')); });
+    }, 400);
+    return () => { live = false; clearTimeout(t); };
+  }, [key, empty]);
+
+  return (
+    <div style={{ border: '1px solid var(--color-border)', borderRadius: 10, overflow: 'hidden', minWidth: 0 }}>
+      <div style={{ padding: '8px 12px', fontSize: '0.8rem', background: 'var(--color-surface-raised)', borderBottom: '1px solid var(--color-border-light)', display: 'flex', gap: 8, alignItems: 'flex-start' }}>
+        <div style={{ flex: 1, minWidth: 0 }}>
+          <div style={{ color: 'var(--color-text-secondary)' }}>Preview{data ? ` · To: ${data.to}` : ''}</div>
+          <div style={{ fontWeight: 600, overflowWrap: 'anywhere' }}>{data?.subject || 'No subject yet'}</div>
+          {data?.attachments?.length > 0 && (
+            <div style={{ marginTop: 4, display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+              {data.attachments.map(a => <span key={a.id} style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}><Paperclip size={12} /> {a.name}</span>)}
+            </div>
+          )}
+        </div>
+        {[[false, 'Desktop', Monitor], [true, 'Mobile', Smartphone]].map(([m, l, Icon]) => (
+          <button key={l} type="button" title={`${l} preview`} aria-label={`${l} preview`} aria-pressed={mobile === m}
+            className={`btn btn-sm ${mobile === m ? 'btn-outline' : 'btn-ghost'}`} style={{ padding: '4px 8px' }} onClick={() => setMobile(m)}><Icon size={14} /></button>
+        ))}
+      </div>
+      {error && <div className="alert alert-error" style={{ margin: 10 }}>{error}</div>}
+      {data?.warnings?.map(w => (
+        <div key={w} style={{ display: 'flex', gap: 6, padding: '8px 12px', fontSize: '0.8rem', color: 'var(--color-warning-text)', background: 'var(--color-warning-bg)' }}>
+          <AlertCircle size={14} style={{ flexShrink: 0, marginTop: 2 }} /> {w}
+        </div>
+      ))}
+      {data
+        ? <div style={{ background: mobile ? 'var(--color-surface-raised)' : '#fff', textAlign: 'center' }}>
+            <iframe title="Email preview" srcDoc={data.html} sandbox="" style={{ width: mobile ? 375 : '100%', maxWidth: '100%', height, border: 'none', background: '#fff', display: 'block', margin: '0 auto' }} />
+          </div>
+        : <div style={{ padding: 32, textAlign: 'center', fontSize: '0.85rem', color: 'var(--color-text-light)' }}>The preview appears here as you write.</div>}
+    </div>
+  );
+}
+
+// ── What happened to a sent email ────────────────────────
+
+function TrackBadges({ t }) {
+  if (!t) return <span title="Sent before email tracking was added" style={{ fontSize: '0.76rem', color: 'var(--color-text-light)' }}>Not tracked</span>;
+  const badge = (label, on, title) => (
+    <span title={title} style={{ padding: '2px 8px', borderRadius: 999, fontSize: '0.74rem', fontWeight: 600, whiteSpace: 'nowrap',
+      color: on ? 'var(--color-success-text)' : 'var(--color-text-secondary)', background: on ? 'var(--color-success-bg)' : 'var(--color-surface-raised)' }}>{label}</span>
+  );
+  return (
+    <span style={{ display: 'inline-flex', gap: 4, flexWrap: 'wrap' }}>
+      {t.opens ? badge(`Opened${t.opens > 1 ? ` ×${t.opens}` : ''}`, true, `First opened ${fmtDate(t.first_open, true)}`) : badge('Not opened', false)}
+      {t.clicks > 0 && badge(`Clicked${t.clicks > 1 ? ` ×${t.clicks}` : ''}`, true)}
+      {t.votes > 0 && badge('Poll answered', true, t.answer)}
+    </span>
+  );
+}
+
+const EVENT_LABEL = { open: 'Opened the email', click: 'Clicked', vote: 'Answered' };
+
 // ── Templates ────────────────────────────────────────────
 
 function TemplateEditor({ initial, types, onCancel, onSaved }) {
-  const [form, setForm] = useState({ name: initial?.name || '', kind: initial?.kind || 'Email', subject: initial?.subject || '', body: initial?.body || '' });
+  const [form, setForm] = useState({ name: initial?.name || '', kind: initial?.kind || 'Email', subject: initial?.subject || '', body: initial?.body || '', body_format: initial?.body_format || 'text' });
   const [files, setFiles] = useState(initial?.attachments || []);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const bodyRef = useRef(null);
   const set = (k) => (e) => setForm(f => ({ ...f, [k]: e.target.value }));
-
-  const insert = (ph) => {
-    const el = bodyRef.current;
-    if (!el) return;
-    const { selectionStart: a, selectionEnd: b } = el;
-    const body = form.body.slice(0, a) + ph + form.body.slice(b);
-    setForm(f => ({ ...f, body }));
-    requestAnimationFrame(() => { el.focus(); el.selectionStart = el.selectionEnd = a + ph.length; });
-  };
 
   const save = async () => {
     setBusy(true); setError('');
@@ -341,18 +503,18 @@ function TemplateEditor({ initial, types, onCancel, onSaved }) {
       </div>
       <label className="form-label" style={{ marginTop: 12 }}>Subject *</label>
       <input className="form-control" value={form.subject} onChange={set('subject')} placeholder="e.g. Invitation to join our dermatology expert panel" />
-      <label className="form-label" style={{ marginTop: 12 }}>Message *</label>
-      <textarea ref={bodyRef} className="form-control" rows={10} value={form.body} onChange={set('body')}
-        placeholder={'Dear Dr. {{last_name}},\n\nThank you for speaking with our team…\n\nRegards,\nTuracoz'} style={{ fontFamily: 'inherit' }} />
-      <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center', marginTop: 6, fontSize: '0.78rem', color: 'var(--color-text-light)' }}>
-        Insert: {PLACEHOLDERS.map(p => (
-          <button key={p} type="button" className="btn btn-sm btn-ghost" style={{ padding: '2px 8px', fontSize: '0.76rem' }} onClick={() => insert(p)}>{p}</button>
-        ))}
-        <InsertImageButton textareaRef={bodyRef} value={form.body} onChange={(body) => setForm(f => ({ ...f, body }))} />
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(420px, 100%), 1fr))', gap: 16, alignItems: 'start' }}>
+        <MessageField form={form} rows={18} label="Message *" onChange={(v) => setForm(f => ({ ...f, ...v }))} />
+        <div style={{ marginTop: 12 }}>
+          <LivePreview payload={{ contact_ids: [], kind: form.kind, subject: form.subject, body: form.body, body_format: form.body_format, attachment_ids: files.map(f => f.id) }} />
+        </div>
       </div>
       <AttachmentsField files={files} onChange={setFiles} />
       <p style={{ fontSize: '0.76rem', color: 'var(--color-text-light)', margin: '6px 0 0' }}>
-        Write plain text: a blank line starts a new paragraph. [[image:…]] marks a picture shown inside the email. You can also paste HTML for a designed newsletter.
+        {form.body_format === 'html'
+          ? 'Your HTML is sent as you wrote it. Put {{unsubscribe_url}} in a link to place the unsubscribe link yourself.'
+          : 'A blank line starts a new paragraph.'}
+        {' '}[[image:…]] is a picture and [[poll:…]] a poll with answer buttons. Opens, link clicks and poll answers are tracked in the Email log.
         An unsubscribe link is added at the bottom of newsletters and of any email sent to more than one doctor.
       </p>
       {error && <div className="alert alert-error" style={{ marginTop: 12 }}>{error}</div>}
@@ -366,6 +528,7 @@ function TemplateEditor({ initial, types, onCancel, onSaved }) {
 
 function TemplatesModal({ templates, types, onClose, onChange }) {
   const [editing, setEditing] = useState(null);   // null | {} (new) | template
+  const [viewing, setViewing] = useState(null);
 
   const remove = async (t) => {
     if (!window.confirm(`Delete the template "${t.name}"?`)) return;
@@ -374,14 +537,19 @@ function TemplatesModal({ templates, types, onClose, onChange }) {
   };
 
   return (
-    <Modal title="Email templates" onClose={onClose} width={720}>
-      {editing ? (
+    <Modal title="Email templates" onClose={onClose} width={editing ? 1180 : 760}>
+      {viewing ? (
+        <div>
+          <button type="button" className="btn btn-sm btn-ghost" onClick={() => setViewing(null)} style={{ marginBottom: 10 }}>← Back to templates</button>
+          <LivePreview height={480} payload={{ contact_ids: [], kind: viewing.kind, subject: viewing.subject, body: viewing.body, body_format: viewing.body_format, attachment_ids: (viewing.attachments || []).map(a => a.id) }} />
+        </div>
+      ) : editing ? (
         <TemplateEditor initial={editing} types={types} onCancel={() => setEditing(null)} onSaved={() => { setEditing(null); onChange(); }} />
       ) : (
         <>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
             <span style={{ fontSize: '0.88rem', color: 'var(--color-text-secondary)' }}>Reusable emails and newsletters for your doctors.</span>
-            <button className="btn btn-sm btn-primary" onClick={() => setEditing({})}><Plus size={14} /> New template</button>
+            <button data-perm="kol_database.create" className="btn btn-sm btn-primary" onClick={() => setEditing({})}><Plus size={14} /> New template</button>
           </div>
           {templates.length === 0 ? (
             <div style={{ textAlign: 'center', padding: 32, color: 'var(--color-text-secondary)' }}>
@@ -392,11 +560,17 @@ function TemplatesModal({ templates, types, onClose, onChange }) {
             <div key={t.id} style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '12px 4px', borderBottom: '1px solid var(--color-border-light)' }}>
               {isNewsletter(t.kind) ? <Newspaper size={18} style={{ color: 'var(--color-primary)' }} /> : <Mail size={18} style={{ color: 'var(--color-primary)' }} />}
               <div style={{ flex: 1, minWidth: 0 }}>
-                <div style={{ fontWeight: 600 }}>{t.name} <span style={{ fontWeight: 400, fontSize: '0.78rem', color: 'var(--color-text-light)' }}>· {typeLabel(t.kind)}{t.attachments?.length ? ` · ${t.attachments.length} attachment${t.attachments.length !== 1 ? 's' : ''}` : ''}</span></div>
+                <div style={{ fontWeight: 600 }}>{t.name} <span style={{ fontWeight: 400, fontSize: '0.78rem', color: 'var(--color-text-light)' }}>· {typeLabel(t.kind)}{t.body_format === 'html' ? ' · HTML' : ''}{t.attachments?.length ? ` · ${t.attachments.length} attachment${t.attachments.length !== 1 ? 's' : ''}` : ''}</span></div>
                 <div style={{ fontSize: '0.82rem', color: 'var(--color-text-secondary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{t.subject}</div>
+                {t.stats && (
+                  <div style={{ fontSize: '0.78rem', color: 'var(--color-text-secondary)', marginTop: 2 }}>
+                    {t.stats.sent} sent · {t.stats.opened} opened · {t.stats.clicked} clicked{t.stats.voted ? ` · ${t.stats.voted} answered a poll` : ''}
+                  </div>
+                )}
               </div>
-              <button className="btn btn-sm btn-ghost" onClick={() => setEditing(t)} title="Edit"><Edit3 size={14} /></button>
-              <button className="btn btn-sm btn-ghost" onClick={() => remove(t)} title="Delete"><Trash2 size={14} /></button>
+              <button className="btn btn-sm btn-ghost" onClick={() => setViewing(t)} title="Preview" aria-label={`Preview ${t.name}`}><Eye size={14} /></button>
+              <button data-perm="kol_database.edit" className="btn btn-sm btn-ghost" onClick={() => setEditing(t)} title="Edit"><Edit3 size={14} /></button>
+              <button data-perm="kol_database.delete" className="btn btn-sm btn-ghost" onClick={() => remove(t)} title="Delete"><Trash2 size={14} /></button>
             </div>
           ))}
         </>
@@ -407,15 +581,17 @@ function TemplatesModal({ templates, types, onClose, onChange }) {
 
 // ── Compose: one doctor or many ──────────────────────────
 
-function ComposeModal({ recipients, templates, types, onClose, onSent }) {
+const revealOnOpen = (el) => el?.scrollIntoView({ block: 'start' });   // stable: runs once, not on every key
+
+/** `initial` pre-fills the message; `conferenceId` ties the email to a conference. */
+export function ComposeModal({ recipients, templates, types, onClose, onSent, initial, conferenceId }) {
   const [tplId, setTplId] = useState('');
-  const [form, setForm] = useState({ kind: 'Email', subject: '', body: '' });
+  const [form, setForm] = useState({ kind: 'Email', subject: '', body: '', body_format: 'text', ...initial });
   const [files, setFiles] = useState([]);
-  const [preview, setPreview] = useState(null);
-  const bodyRef = useRef(null);
+  const [preview, setPreview] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const set = (k) => (e) => { setForm(f => ({ ...f, [k]: e.target.value })); setPreview(null); };
+  const set = (k) => (e) => { setForm(f => ({ ...f, [k]: e.target.value })); };
 
   const single = recipients.length === 1;
   const withEmail = recipients.filter(r => r.email);
@@ -424,21 +600,14 @@ function ComposeModal({ recipients, templates, types, onClose, onSent }) {
 
   const pickTemplate = (id) => {
     setTplId(id);
-    setPreview(null);
     const t = templates.find(x => String(x.id) === String(id));
-    if (t) { setForm({ kind: t.kind, subject: t.subject, body: t.body }); setFiles(t.attachments || []); }
+    if (t) { setForm({ kind: t.kind, subject: t.subject, body: t.body, body_format: t.body_format || 'text' }); setFiles(t.attachments || []); }
   };
 
-  const payload = () => ({ contact_ids: recipients.map(r => r.id), kind: form.kind, subject: form.subject, body: form.body, template_id: tplId ? Number(tplId) : null, attachment_ids: files.map(f => f.id) });
-
-  const showPreview = async () => {
-    setError('');
-    try { const res = await previewDrEmail(payload()); setPreview(res.data); }
-    catch (err) { setError(errText(err, 'Could not build the preview')); }
-  };
+  const payload = () => ({ contact_ids: recipients.map(r => r.id), kind: form.kind, subject: form.subject, body: form.body, body_format: form.body_format, template_id: tplId ? Number(tplId) : null, conference_id: conferenceId || null, attachment_ids: files.map(f => f.id) });
 
   const send = async () => {
-    if (!single && !window.confirm(`Send this ${typeLabel(form.kind).toLowerCase()} to ${sendable} doctor${sendable !== 1 ? 's' : ''}?`)) return;
+    if (!single && !window.confirm(`Send this email (${typeLabel(form.kind)}) to ${sendable} doctor${sendable !== 1 ? 's' : ''}?`)) return;
     setBusy(true); setError('');
     try {
       const res = await sendDrEmail(payload());
@@ -451,7 +620,7 @@ function ComposeModal({ recipients, templates, types, onClose, onSent }) {
     <Modal width={760} onClose={onClose}
       title={single ? `Email ${recipients[0].name}` : `Send to ${recipients.length} doctors`}
       footer={<>
-        <button className="btn btn-outline" onClick={showPreview} disabled={!form.subject.trim() || !form.body.trim()}><Eye size={14} /> Preview</button>
+        <button className="btn btn-outline" onClick={() => setPreview(p => !p)} disabled={!form.body.trim()}><Eye size={14} /> {preview ? 'Hide preview' : 'Preview'}</button>
         <button className="btn btn-primary" onClick={send} disabled={busy || !sendable || !form.subject.trim() || !form.body.trim()}>
           {busy ? <Loader size={14} className="spinning" /> : <Send size={14} />} {single ? 'Send email' : `Send to ${sendable}`}
         </button>
@@ -476,33 +645,19 @@ function ComposeModal({ recipients, templates, types, onClose, onSent }) {
         </div>
         <div>
           <label className="form-label">Type</label>
-          <TypeSelect value={form.kind} types={types} onChange={(v) => { setForm(f => ({ ...f, kind: v })); setPreview(null); }} />
+          <TypeSelect value={form.kind} types={types} onChange={(v) => setForm(f => ({ ...f, kind: v }))} />
         </div>
       </div>
       <label className="form-label" style={{ marginTop: 12 }}>Subject</label>
       <input className="form-control" value={form.subject} onChange={set('subject')} />
-      <label className="form-label" style={{ marginTop: 12 }}>Message</label>
-      <textarea ref={bodyRef} className="form-control" rows={9} value={form.body} onChange={set('body')} style={{ fontFamily: 'inherit' }}
-        placeholder={'Dear Dr. {{last_name}},\n\n…'} />
-      <div style={{ fontSize: '0.76rem', color: 'var(--color-text-light)', marginTop: 4, display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-        <span>Personalise with {PLACEHOLDERS.join(' ')}. Changes here apply to this send only; the template is not changed.</span>
-        <InsertImageButton textareaRef={bodyRef} value={form.body} onChange={(body) => { setForm(f => ({ ...f, body })); setPreview(null); }} />
+      <MessageField form={form} rows={9} label="Message" onChange={(v) => setForm(f => ({ ...f, ...v }))} />
+      <div style={{ fontSize: '0.76rem', color: 'var(--color-text-light)', marginTop: 4 }}>
+        Changes here apply to this send only; the template is not changed. Opens, link clicks and poll answers are tracked in the Email log.
       </div>
-      <AttachmentsField files={files} onChange={(f) => { setFiles(f); setPreview(null); }} />
+      <AttachmentsField files={files} onChange={setFiles} />
       {error && <div className="alert alert-error" style={{ marginTop: 12 }}>{error}</div>}
       {preview && (
-        <div style={{ marginTop: 14, border: '1px solid var(--color-border)', borderRadius: 10, overflow: 'hidden' }}>
-          <div style={{ padding: '8px 12px', fontSize: '0.8rem', background: 'var(--color-surface-raised)', borderBottom: '1px solid var(--color-border-light)' }}>
-            <div>To: {preview.to}</div>
-            <div><strong>{preview.subject}</strong></div>
-            {preview.attachments?.length > 0 && (
-              <div style={{ marginTop: 4, display: 'flex', gap: 10, flexWrap: 'wrap' }}>
-                {preview.attachments.map(a => <span key={a.id} style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}><Paperclip size={12} /> {a.name}</span>)}
-              </div>
-            )}
-          </div>
-          <iframe title="Email preview" srcDoc={preview.html} sandbox="" style={{ width: '100%', height: 300, border: 'none', background: '#fff' }} />
-        </div>
+        <div ref={revealOnOpen} style={{ marginTop: 14 }}><LivePreview payload={payload()} /></div>
       )}
     </Modal>
   );
@@ -542,8 +697,8 @@ function FailedModal({ onClose, onDone }) {
   return (
     <Modal title="Failed emails" onClose={onClose} width={860}
       footer={<>
-        <button className="btn btn-outline" onClick={() => retry(false)} disabled={busy || !sel.size}><RotateCw size={14} /> Resend selected ({sel.size})</button>
-        <button className="btn btn-primary" onClick={() => retry(true)} disabled={busy || !resendable.length}>
+        <button data-perm="kol_database.send" className="btn btn-outline" onClick={() => retry(false)} disabled={busy || !sel.size}><RotateCw size={14} /> Resend selected ({sel.size})</button>
+        <button data-perm="kol_database.send" className="btn btn-primary" onClick={() => retry(true)} disabled={busy || !resendable.length}>
           {busy ? <Loader size={14} className="spinning" /> : <RotateCw size={14} />} Resend all failed ({resendable.length})
         </button>
       </>}>
@@ -609,9 +764,11 @@ function EmailLogModal({ onClose, onOpenDoctor }) {
   useEffect(() => { setPage(1); }, [filter, q]);
 
   const all = rows || [];
-  const counts = { all: all.length, sent: all.filter(r => r.status === 'sent').length, failed: all.filter(r => r.status === 'failed').length };
+  const inFilter = (r, k) => k === 'all' || r.status === k ||
+    (!!r.tracking && ((k === 'opened' && r.tracking.opens > 0) || (k === 'clicked' && r.tracking.clicks > 0) || (k === 'voted' && r.tracking.votes > 0)));
+  const count = (k) => all.filter(r => inFilter(r, k)).length;
   const term = q.trim().toLowerCase();
-  const list = all.filter(r => (filter === 'all' || r.status === filter || (filter === 'failed' && r.status === 'failed')) &&
+  const list = all.filter(r => inFilter(r, filter) &&
     (!term || [r.name, r.email, r.subject, r.email_type].some(v => (v || '').toLowerCase().includes(term))));
   const shown = list.slice((page - 1) * PAGE, page * PAGE);
   const pages = Math.max(1, Math.ceil(list.length / PAGE));
@@ -627,7 +784,7 @@ function EmailLogModal({ onClose, onOpenDoctor }) {
   };
 
   const openEmail = async (r) => {
-    try { const res = await getDrCommunication(r.id); setView({ row: r, html: res.data.body }); }
+    try { const res = await getDrCommunication(r.id); setView({ row: r, html: res.data.body, events: res.data.events || [] }); }
     catch { setView({ row: r, html: '' }); }
   };
   const resend = async (r) => {
@@ -648,6 +805,16 @@ function EmailLogModal({ onClose, onOpenDoctor }) {
             {view.row.attachments?.length > 0 && <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', marginTop: 4, color: 'var(--color-text-secondary)' }}>{view.row.attachments.map(a => <span key={a.id} style={{ display: 'inline-flex', gap: 4, alignItems: 'center' }}><Paperclip size={12} /> {a.name}</span>)}</div>}
             {view.row.error && view.row.status !== 'sent' && <div style={{ color: 'var(--color-error-text)', marginTop: 4 }}>Error: {view.row.error}</div>}
           </div>
+          {view.row.tracking && (
+            <div style={{ marginBottom: 10, padding: '10px 12px', borderRadius: 8, background: 'var(--color-surface-raised)', fontSize: '0.82rem', maxHeight: 160, overflowY: 'auto' }}>
+              <strong>Activity</strong>
+              {view.events?.length ? view.events.map(e => (
+                <div key={e.id} style={{ marginTop: 4, overflowWrap: 'anywhere' }}>
+                  <span style={{ color: 'var(--color-text-secondary)' }}>{fmtDate(e.at, true)}</span> · {EVENT_LABEL[e.kind]}{e.detail ? `: ${e.detail}` : ''}
+                </div>
+              )) : <div style={{ marginTop: 4, color: 'var(--color-text-secondary)' }}>Nothing yet.</div>}
+            </div>
+          )}
           {view.html
             ? <iframe title="Sent email" srcDoc={view.html} sandbox="" style={{ width: '100%', height: 420, border: '1px solid var(--color-border-light)', borderRadius: 8, background: '#fff' }} />
             : <div style={{ color: 'var(--color-text-light)' }}>The content of this email was not saved.</div>}
@@ -655,22 +822,22 @@ function EmailLogModal({ onClose, onOpenDoctor }) {
       ) : (
         <>
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center', marginBottom: 12 }}>
-            {[['all', 'All'], ['sent', 'Sent'], ['failed', 'Failed']].map(([k, label]) => {
+            {[['all', 'All'], ['sent', 'Sent'], ['failed', 'Failed'], ['opened', 'Opened'], ['clicked', 'Clicked'], ['voted', 'Poll answered']].map(([k, label]) => {
               const on = filter === k;
               return (
                 <button key={k} type="button" onClick={() => setFilter(k)}
                   style={{ padding: '6px 12px', borderRadius: 999, cursor: 'pointer', fontSize: '0.85rem', fontWeight: on ? 600 : 500,
                     border: `1.5px solid ${on ? 'var(--color-primary)' : 'var(--color-border)'}`, background: on ? 'var(--color-primary-bg)' : 'var(--color-surface)', color: 'var(--color-text)' }}>
-                  {label} <strong>{counts[k]}</strong>
+                  {label} <strong>{count(k)}</strong>
                 </button>
               );
             })}
             <div style={{ display: 'flex', gap: 6, marginLeft: 'auto' }}>
-              <button type="button" className="btn btn-sm btn-outline" disabled={exporting || !list.length} onClick={() => exportLog('xlsx')}
+              <button data-perm="kol_database.export" type="button" className="btn btn-sm btn-outline" disabled={exporting || !list.length} onClick={() => exportLog('xlsx')}
                 title="Download the emails shown (current filter and search)">
                 {exporting ? <Loader size={13} className="spinning" /> : <Download size={13} />} Export Excel ({list.length})
               </button>
-              <button type="button" className="btn btn-sm btn-ghost" disabled={exporting || !list.length} onClick={() => exportLog('csv')}>CSV</button>
+              <button data-perm="kol_database.export" type="button" className="btn btn-sm btn-ghost" disabled={exporting || !list.length} onClick={() => exportLog('csv')}>CSV</button>
             </div>
             <div style={{ position: 'relative' }}>
               <input className="form-control" placeholder="Search doctor, email, subject" value={q} onChange={e => setQ(e.target.value)} style={{ width: 260, paddingLeft: 32 }} />
@@ -679,6 +846,7 @@ function EmailLogModal({ onClose, onOpenDoctor }) {
           </div>
           <p style={{ fontSize: '0.78rem', color: 'var(--color-text-light)', margin: '0 0 10px' }}>
             “Sent” means your mail server accepted the email for delivery. If an address does not exist, the bounce comes back to your sender mailbox.
+            Opens are a guide, not proof: some mail apps block the tracking picture, and others load it (or check links) automatically. Poll answers are the most reliable, as the doctor has to press Submit.
           </p>
           {rows === null ? <Loader size={18} className="spinning" /> : list.length === 0 ? (
             <div style={{ textAlign: 'center', padding: 32, color: 'var(--color-text-secondary)' }}>
@@ -687,7 +855,7 @@ function EmailLogModal({ onClose, onOpenDoctor }) {
           ) : (
             <div style={{ overflowX: 'auto' }}>
               <table className="table" style={{ width: '100%', minWidth: 860 }}>
-                <thead><tr><th>When</th><th>Doctor</th><th>Subject</th><th>Type</th><th>Status</th><th /></tr></thead>
+                <thead><tr><th>When</th><th>Doctor</th><th>Subject</th><th>Type</th><th>Status</th><th>Activity</th><th /></tr></thead>
                 <tbody>
                   {shown.map(r => {
                     const st = LOG_STATUS[r.status] || LOG_STATUS.sent;
@@ -707,10 +875,11 @@ function EmailLogModal({ onClose, onOpenDoctor }) {
                           <span style={{ display: 'inline-block', padding: '3px 10px', borderRadius: 999, fontSize: '0.76rem', fontWeight: 600, color: st.color, background: st.bg, whiteSpace: 'nowrap' }}>{st.label}</span>
                           {r.status === 'failed' && r.error && <div title={r.error} style={{ fontSize: '0.72rem', color: 'var(--color-error-text)', maxWidth: 200, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', marginTop: 2 }}>{r.error}</div>}
                         </td>
+                        <td>{r.status === 'sent' && <TrackBadges t={r.tracking} />}</td>
                         <td style={{ whiteSpace: 'nowrap', textAlign: 'right' }}>
                           <button type="button" className="btn btn-sm btn-ghost" onClick={() => openEmail(r)} title="View email"><Eye size={14} /></button>
                           {r.can_resend && (
-                            <button type="button" className="btn btn-sm btn-outline" onClick={() => resend(r)} disabled={busyId === r.id}>
+                            <button data-perm="kol_database.send" type="button" className="btn btn-sm btn-outline" onClick={() => resend(r)} disabled={busyId === r.id}>
                               {busyId === r.id ? <Loader size={12} className="spinning" /> : <RotateCw size={12} />} Resend
                             </button>
                           )}
@@ -752,7 +921,7 @@ async function blobError(err, fallback) {
 // ── Export: the current list or the selected doctors, chosen columns ──
 
 const EXPORT_COLS = [
-  ['name', 'Full name'], ['title', 'Title'], ['first_name', 'First name'], ['middle_name', 'Middle name'], ['last_name', 'Last name'], ['speciality', 'Speciality'], ['region', 'Region'], ['email', 'Email'], ['phone', 'Contact No.'],
+  ['name', 'Full name'], ['title', 'Title'], ['first_name', 'First name'], ['middle_name', 'Middle name'], ['last_name', 'Last name'], ['speciality', 'Speciality'], ['region', 'Region'], ['institution', 'Hospital / institution'], ['email', 'Email'], ['phone', 'Contact No.'],
   ['status', 'Status'], ['status_note', 'Status remark'], ['unsubscribed', 'Unsubscribed'], ['emails_sent', 'Emails sent'],
   ['failed_emails', 'Failed emails'], ['comm_count', 'Log entries'], ['last_activity', 'Last activity'],
   ['source', 'Source'], ['created_at', 'Added on'], ['communication_log', 'Communication log (full timeline)'],
@@ -830,9 +999,63 @@ function ExportModal({ listRows, selectedRows, filterLabel, onClose }) {
   );
 }
 
+// ── The doctor's own login ───────────────────────────────
+
+function LoginSection({ contact, onChanged }) {
+  const allowed = usePermissions().can('kol_database.accounts');
+  const [account, setAccount] = useState(undefined);    // undefined = loading, null = none
+  const [editing, setEditing] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+
+  const load = useCallback(() => {
+    if (allowed) getDrAccount(contact.id).then(r => { setAccount(r.data.account); setError(''); })
+      .catch(err => setError(errText(err, 'Could not load the login')));
+  }, [allowed, contact.id]);
+  useEffect(() => { load(); }, [load]);
+
+  if (!allowed) return null;
+  const toggle = async () => {
+    if (account.is_active && !window.confirm(`Switch off ${contact.name}'s login? They are signed out at once.`)) return;
+    setBusy(true); setError('');
+    try { await updateDrAccount(contact.id, { is_active: !account.is_active }); load(); onChanged(); }
+    catch (err) { setError(errText(err, 'Could not change the login')); }
+    finally { setBusy(false); }
+  };
+
+  return (
+    <div style={{ marginTop: 12, padding: '10px 12px', borderRadius: 8, background: 'var(--color-surface-raised)', fontSize: '0.84rem' }}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+        <KeyRound size={14} />
+        {account ? (
+          <>
+            <div style={{ flex: '1 1 180px', minWidth: 0, overflowWrap: 'anywhere' }}>
+              <strong>{account.email}</strong>
+              <div style={{ color: 'var(--color-text-secondary)', fontSize: '0.78rem' }}>
+                {account.is_active ? (account.last_login_at ? `Last sign-in ${fmtDate(account.last_login_at, true)}` : 'Not signed in yet') : 'Login switched off'}
+              </div>
+            </div>
+            <button type="button" className="btn btn-sm btn-outline" onClick={() => setEditing(true)}>Change credentials</button>
+            <button type="button" className="btn btn-sm btn-ghost" disabled={busy} onClick={toggle}>{account.is_active ? 'Deactivate' : 'Activate'}</button>
+          </>
+        ) : account === null ? (
+          <>
+            <span style={{ flex: 1, color: 'var(--color-text-secondary)' }}>No login for this doctor</span>
+            <button type="button" className="btn btn-sm btn-primary" onClick={() => setEditing(true)}>Create login</button>
+          </>
+        ) : !error && <Loader size={14} className="spinning" />}
+      </div>
+      {error && <div style={{ color: 'var(--color-error-text)', marginTop: 6 }}>{error}</div>}
+      {editing && <DoctorLoginModal contact={contact} account={account} onClose={() => { setEditing(false); load(); }} onChanged={onChanged} />}
+    </div>
+  );
+}
+
 // ── Doctor panel: details + full timeline ────────────────
 
 function DoctorPanel({ contact, onClose, onChanged, onEmail, onEdit, onDelete }) {
+  const [tab, setTab] = useState('log');
+  const [projects, setProjects] = useState(null);      // how many
   const [resending, setResending] = useState(null);
   const [items, setItems] = useState(null);
   const [log, setLog] = useState({ channel: 'call', direction: 'out', body: '' });
@@ -844,6 +1067,7 @@ function DoctorPanel({ contact, onClose, onChanged, onEmail, onEdit, onDelete })
     listDrCommunications(contact.id).then(r => setItems(r.data || [])).catch(() => setItems([]));
   }, [contact.id]);
   useEffect(() => { setItems(null); load(); }, [load]);
+  useEffect(() => { listDrProjects(contact.id).then(r => setProjects(r.data.length)).catch(() => {}); }, [contact.id]);
 
   const addLog = async (e) => {
     e.preventDefault();
@@ -889,28 +1113,42 @@ function DoctorPanel({ contact, onClose, onChanged, onEmail, onEdit, onDelete })
               <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', marginTop: 6, fontSize: '0.84rem', color: 'var(--color-text-secondary)' }}>
                 {contact.speciality && <span>{contact.speciality}</span>}
                 {contact.region && <span style={{ display: 'inline-flex', alignItems: 'center', gap: 3 }}><MapPin size={13} /> {contact.region}</span>}
+                {contact.institution && <span style={{ display: 'inline-flex', alignItems: 'center', gap: 3 }}><Building2 size={13} /> {contact.institution}</span>}
               </div>
               <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', marginTop: 4, fontSize: '0.84rem' }}>
                 {contact.email ? <a href={`mailto:${contact.email}`}>{contact.email}</a> : <span style={{ color: 'var(--color-text-light)' }}>No email</span>}
                 {contact.phone && <a href={`tel:${contact.phone}`}>{contact.phone}</a>}
               </div>
             </div>
-            <button className="btn btn-sm btn-ghost" onClick={onEdit} title="Edit details"><Edit3 size={15} /></button>
-            <button className="btn btn-sm btn-ghost" onClick={onDelete} title="Delete doctor"><Trash2 size={15} /></button>
+            <button data-perm="kol_database.edit" className="btn btn-sm btn-ghost" onClick={onEdit} title="Edit details"><Edit3 size={15} /></button>
+            <button data-perm="kol_database.delete" className="btn btn-sm btn-ghost" onClick={onDelete} title="Delete doctor"><Trash2 size={15} /></button>
             <button className="btn btn-sm btn-ghost" onClick={onClose} aria-label="Close"><X size={18} /></button>
           </div>
           <div style={{ display: 'flex', gap: 8, alignItems: 'center', marginTop: 12, flexWrap: 'wrap' }}>
             <select className="form-control" value={contact.status} onChange={e => setStatus(e.target.value)} style={{ width: 'auto', height: 34, padding: '4px 10px' }}>
               {STATUS_KEYS.map(k => <option key={k} value={k}>{STATUS[k].label}</option>)}
             </select>
-            <button className="btn btn-sm btn-primary" onClick={onEmail} disabled={!contact.email}><Mail size={14} /> Send email</button>
-            <button className="btn btn-sm btn-ghost" onClick={toggleUnsub} title="Unsubscribed doctors are skipped in bulk sends">
+            <button data-perm="kol_database.send" className="btn btn-sm btn-primary" onClick={onEmail} disabled={!contact.email}><Mail size={14} /> Send email</button>
+            <button data-perm="kol_database.edit" className="btn btn-sm btn-ghost" onClick={toggleUnsub} title="Unsubscribed doctors are skipped in bulk sends">
               <BellOff size={14} /> {contact.unsubscribed ? 'Unsubscribed · undo' : 'Mark unsubscribed'}
             </button>
+            {contact.kol_id && <Link data-perm="find_kols.view" className="btn btn-sm btn-ghost" to={`/kols/${contact.kol_id}`}>Research profile</Link>}
           </div>
+          <LoginSection contact={contact} onChanged={() => { load(); onChanged(); }} />
           {contact.status_note && <div style={{ marginTop: 8, fontSize: '0.8rem', color: 'var(--color-text-secondary)' }}>Remark: {contact.status_note}</div>}
         </div>
 
+        <div style={{ display: 'flex', gap: 6, padding: '12px 20px', borderBottom: '1px solid var(--color-border-light)' }}>
+          {[['log', 'Communication log', items?.length], ['projects', 'Projects', projects]].map(([k, label, n]) => (
+            <button key={k} type="button" className={`chip-btn${tab === k ? ' is-on' : ''}`} aria-pressed={tab === k} onClick={() => setTab(k)}>
+              {label} {n != null && <span className="chip-count">{n}</span>}
+            </button>
+          ))}
+        </div>
+
+        {tab === 'projects' && <div style={{ flex: 1, overflowY: 'auto', padding: '14px 20px' }}><DoctorProjects contact={contact} onCount={setProjects} /></div>}
+
+        {tab === 'log' && <>
         {/* Log an interaction */}
         <form onSubmit={addLog} style={{ padding: '14px 20px', borderBottom: '1px solid var(--color-border-light)', background: 'var(--color-surface-raised)' }}>
           <div style={{ display: 'flex', gap: 8, marginBottom: 8 }}>
@@ -934,9 +1172,6 @@ function DoctorPanel({ contact, onClose, onChanged, onEmail, onEdit, onDelete })
 
         {/* Timeline */}
         <div style={{ flex: 1, overflowY: 'auto', padding: '14px 20px' }}>
-          <div style={{ fontSize: '0.8rem', fontWeight: 600, color: 'var(--color-text-secondary)', marginBottom: 10 }}>
-            COMMUNICATION LOG {items ? `(${items.length})` : ''}
-          </div>
           {items === null ? <Loader size={18} className="spinning" /> : items.length === 0 ? (
             <div style={{ color: 'var(--color-text-light)', fontSize: '0.88rem' }}>Nothing logged yet.</div>
           ) : items.map(m => {
@@ -954,7 +1189,7 @@ function DoctorPanel({ contact, onClose, onChanged, onEmail, onEdit, onDelete })
                     <strong style={{ color: 'var(--color-text)' }}>{m.channel === 'email' && m.email_type ? typeLabel(m.email_type) : ch.label}</strong>
                     {m.direction === 'in' ? <><ArrowDownLeft size={12} /> received</> : <><ArrowUpRight size={12} /> sent</>}
                     <span>· {fmtDate(m.occurred_at, true)}</span>
-                    {!m.email_log_id && <button type="button" onClick={() => removeEntry(m)} title="Delete entry"
+                    {!m.email_log_id && <button data-perm="kol_database.delete" type="button" onClick={() => removeEntry(m)} title="Delete entry"
                       style={{ marginLeft: 'auto', background: 'none', border: 'none', cursor: 'pointer', color: 'var(--color-text-light)', padding: 0 }}><Trash2 size={12} /></button>}
                   </div>
                   {isMail ? (
@@ -969,10 +1204,21 @@ function DoctorPanel({ contact, onClose, onChanged, onEmail, onEdit, onDelete })
                         <div style={{ color: 'var(--color-error-text)', fontSize: '0.8rem', display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
                           <AlertCircle size={12} /> Not delivered: {m.error}
                           {m.can_resend && (
-                            <button type="button" className="btn btn-sm btn-outline" style={{ padding: '2px 8px', fontSize: '0.76rem' }}
+                            <button data-perm="kol_database.send" type="button" className="btn btn-sm btn-outline" style={{ padding: '2px 8px', fontSize: '0.76rem' }}
                               disabled={resending === m.id || !contact.email} onClick={() => resendEntry(m)}>
                               {resending === m.id ? <Loader size={12} className="spinning" /> : <RotateCw size={12} />} Resend
                             </button>
+                          )}
+                        </div>
+                      )}
+                      {m.success && m.direction !== 'in' && (
+                        <div style={{ marginTop: 4 }}>
+                          <TrackBadges t={m.tracking} />
+                          {(m.tracking?.first_open || m.tracking?.answer) && (
+                            <div style={{ fontSize: '0.78rem', color: 'var(--color-text-secondary)', marginTop: 3 }}>
+                              {m.tracking.first_open && <div>First opened {fmtDate(m.tracking.first_open, true)}</div>}
+                              {m.tracking.answer && <div>Poll answer: {m.tracking.answer}</div>}
+                            </div>
                           )}
                         </div>
                       )}
@@ -990,6 +1236,7 @@ function DoctorPanel({ contact, onClose, onChanged, onEmail, onEdit, onDelete })
             );
           })}
         </div>
+        </>}
       </div>
     </div>
   );
@@ -1005,6 +1252,7 @@ export default function DrCommunicationsTab() {
   const [search, setSearch] = useState('');
   const [status, setStatus] = useState('');
   const [region, setRegion] = useState('');
+  const [login, setLogin] = useState('');     // '' | yes | no
   const [selected, setSelected] = useState(() => new Set());
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(20);
@@ -1024,7 +1272,7 @@ export default function DrCommunicationsTab() {
   useEffect(() => {
     Promise.all([loadContacts(), loadTemplates()]).finally(() => setLoading(false));
   }, [loadContacts, loadTemplates]);
-  useEffect(() => { setPage(1); }, [search, status, region]);
+  useEffect(() => { setPage(1); }, [search, status, region, login]);
 
   const failedTotal = contacts.reduce((n, c) => n + (c.failed_emails || 0), 0);
 
@@ -1039,8 +1287,9 @@ export default function DrCommunicationsTab() {
   const q = search.trim().toLowerCase();
   const rows = contacts.filter(c =>
     (!status || c.status === status) &&
+    (!login || (login === 'yes') === !!c.login) &&
     (!region || (c.region || '').trim().toLowerCase() === region.toLowerCase()) &&
-    (!q || [c.name, c.email, c.phone, c.region, c.status_note].some(v => (v || '').toLowerCase().includes(q))));
+    (!q || [c.name, c.email, c.phone, c.region, c.institution, c.status_note].some(v => (v || '').toLowerCase().includes(q))));
   const shown = rows.slice((page - 1) * pageSize, page * pageSize);
   const allShownSelected = rows.length > 0 && rows.every(r => selected.has(r.id));
   const openContact = contacts.find(c => c.id === openId);
@@ -1068,7 +1317,8 @@ export default function DrCommunicationsTab() {
 
   const removeContact = async (c) => {
     if (!window.confirm(`Delete ${c.name} and their whole communication log?`)) return;
-    await deleteDrContact(c.id);
+    try { await deleteDrContact(c.id); }
+    catch (err) { window.alert(errText(err, 'Could not delete')); return; }
     setOpenId(null);
     loadContacts();
   };
@@ -1088,14 +1338,19 @@ export default function DrCommunicationsTab() {
             <option value="">All regions</option>
             {regions.map(r => <option key={r} value={r}>{r}</option>)}
           </select>
+          <select className="form-control" aria-label="Login" value={login} onChange={e => setLogin(e.target.value)} style={{ width: 150 }}>
+            <option value="">Login: all</option>
+            <option value="yes">Has login</option>
+            <option value="no">No login</option>
+          </select>
         </div>
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
           <button className="btn btn-sm btn-outline" onClick={() => setModal('log')}><History size={15} /> Email log</button>
           <button className="btn btn-sm btn-outline" onClick={() => setModal('templates')}><FileText size={15} /> Email templates ({templates.length})</button>
-          <button className="btn btn-sm btn-outline" onClick={() => setModal('import')}><Upload size={15} /> Import</button>
-          <button className="btn btn-sm btn-outline" onClick={() => setModal('export')} disabled={!contacts.length}><Download size={15} /> Export</button>
-          <button className="btn btn-sm btn-primary" onClick={() => setModal('add')}><Plus size={15} /> Add doctor</button>
-          <button className="btn btn-sm btn-outline" disabled={!bulkTargets.length} onClick={() => setModal({ compose: bulkTargets })}
+          <button data-perm="kol_database.create" className="btn btn-sm btn-outline" onClick={() => setModal('import')}><Upload size={15} /> Import</button>
+          <button data-perm="kol_database.export" className="btn btn-sm btn-outline" onClick={() => setModal('export')} disabled={!contacts.length}><Download size={15} /> Export</button>
+          <button data-perm="kol_database.create" className="btn btn-sm btn-primary" onClick={() => setModal('add')}><Plus size={15} /> Add doctor</button>
+          <button data-perm="kol_database.send" className="btn btn-sm btn-outline" disabled={!bulkTargets.length} onClick={() => setModal({ compose: bulkTargets })}
             title={selected.size ? 'Send to the selected doctors' : 'Send to every doctor in the current list'}>
             <Send size={15} /> {selected.size ? `Email selected (${selected.size})` : `Email all shown (${rows.length})`}
           </button>
@@ -1118,7 +1373,7 @@ export default function DrCommunicationsTab() {
       {failedTotal > 0 && (
         <div className="alert alert-error" style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
           <AlertCircle size={16} /> <span><strong>{failedTotal}</strong> email{failedTotal !== 1 ? 's' : ''} failed to send.</span>
-          <button className="btn btn-sm btn-outline" style={{ marginLeft: 'auto' }} onClick={() => setModal('failed')}><RotateCw size={14} /> Review & retry</button>
+          <button data-perm="kol_database.send" className="btn btn-sm btn-outline" style={{ marginLeft: 'auto' }} onClick={() => setModal('failed')}><RotateCw size={14} /> Review & retry</button>
         </div>
       )}
       {notice && <div className="alert alert-success" style={{ display: 'flex', gap: 8, alignItems: 'center' }}><CheckCircle size={16} /> {notice}</div>}
@@ -1129,7 +1384,7 @@ export default function DrCommunicationsTab() {
           <span className="empty-icon"><Mail /></span>
           <div style={{ fontSize: 20, fontWeight: 500, letterSpacing: '-0.02em', margin: '0 0 6px' }}>No doctors yet</div>
           <div style={{ color: 'var(--color-text-secondary)', marginBottom: 18 }}>Import your calling sheet to bring in the doctors and their call history.</div>
-          <button className="btn btn-primary" onClick={() => setModal('import')}><Upload size={15} /> Import sheet</button>
+          <button data-perm="kol_database.create" className="btn btn-primary" onClick={() => setModal('import')}><Upload size={15} /> Import sheet</button>
         </div>
       ) : (
         <div className="card" style={{ padding: 0, overflowX: 'auto' }}>
@@ -1152,7 +1407,10 @@ export default function DrCommunicationsTab() {
                 <tr key={c.id} onClick={() => setOpenId(c.id)} style={{ cursor: 'pointer' }}>
                   <td onClick={e => e.stopPropagation()}><input type="checkbox" checked={selected.has(c.id)} onChange={() => toggle(c.id)} aria-label={`Select ${c.name}`} /></td>
                   <td>
-                    <div style={{ fontWeight: 600 }}>{c.name}</div>
+                    <div style={{ fontWeight: 600 }}>{c.name}
+                      {c.login && <span title={c.login === 'active' ? 'Has a login' : 'Login switched off'} style={{ marginLeft: 6, verticalAlign: -1,
+                        color: c.login === 'active' ? 'var(--color-success)' : 'var(--color-text-light)' }}><KeyRound size={13} aria-label={c.login === 'active' ? 'Has a login' : 'Login switched off'} /></span>}
+                    </div>
                     <div style={{ fontSize: '0.78rem', color: 'var(--color-text-light)' }}>{c.speciality}</div>
                   </td>
                   <td style={{ fontSize: '0.88rem' }}>{c.region}</td>
@@ -1193,7 +1451,7 @@ export default function DrCommunicationsTab() {
       {modal === 'log' && <EmailLogModal onClose={() => { setModal(null); loadContacts(); }} onOpenDoctor={(id) => { setModal(null); setOpenId(id); }} />}
       {modal === 'export' && (
         <ExportModal listRows={rows} selectedRows={contacts.filter(c => selected.has(c.id))} onClose={() => setModal(null)}
-          filterLabel={[status ? STATUS[status]?.label : 'All statuses', region || 'all regions', search.trim() ? `search “${search.trim()}”` : null].filter(Boolean).join(', ')} />
+          filterLabel={[status ? STATUS[status]?.label : 'All statuses', region || 'all regions', login ? (login === 'yes' ? 'has login' : 'no login') : null, search.trim() ? `search “${search.trim()}”` : null].filter(Boolean).join(', ')} />
       )}
       {modal === 'templates' && <TemplatesModal templates={templates} types={types} onClose={() => setModal(null)} onChange={loadTemplates} />}
       {modal?.compose && <ComposeModal recipients={modal.compose} templates={templates} types={types} onClose={() => setModal(null)} onSent={(r) => { onSent(r); loadTemplates(); }} />}

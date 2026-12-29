@@ -167,7 +167,7 @@ export function GapChips({ stats, onPick }) {
 
 export function FilterBar({
   search, onSearch, statusFilter, onStatusFilter, statusRows,
-  sortBy, onSort, sortOptions, onExport, exportDisabled,
+  sortBy, onSort, sortOptions, onExport, exportPerm, exportDisabled,
   showing, totalCount, noun, onClear, filtersActive,
 }) {
   return (
@@ -187,7 +187,7 @@ export function FilterBar({
           {sortOptions.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
         </select>
 
-        <button type="button" className="btn btn-secondary btn-sm" onClick={onExport} disabled={exportDisabled}>
+        <button data-perm={exportPerm} type="button" className="btn btn-secondary btn-sm" onClick={onExport} disabled={exportDisabled}>
           <Download size={15} /> Export CSV
         </button>
       </div>

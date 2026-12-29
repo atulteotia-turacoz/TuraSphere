@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState, useCallback } from 'react';
+import { Link } from 'react-router-dom';
 import {
   ArrowLeft, Edit3, Save, X, CheckCircle2, Circle, Trash2, Search, Plus,
   Users, Calendar, MapPin, Building2, Target, Briefcase, Receipt, Layers,
@@ -6,6 +7,7 @@ import {
   UserCheck, Link2, Copy, RefreshCw, MessageSquare, Send, Loader, Unlock,
   Activity, FileText, Mic, ClipboardList, BookOpen, UserPlus, History, Mail, CheckCircle, AlertCircle, BarChart3,
 } from 'lucide-react';
+import { usePermissions } from '../../services/permissions';
 import {
   PHASES, PHASE_BY_ID, BOARD_STATUSES, BOARD_STATUS_BY_ID,
   SERVICES, SERVICE_BY_ID, FEE_UNITS,
@@ -18,13 +20,12 @@ import {
   listBoardClients, createBoardClient, deleteBoardClient, regenerateClientToken, sendClientInvite, setClientPassword,
   listBoardApprovals, getBoardStatus,
   listBoardTeam, assignBoardTeamMember, removeBoardTeamMember, listBoardActivity,
-  sendBoardEmail, listBoardEmails, listHCPs, listBoardKols, createBoardKol,
+  sendBoardEmail, listBoardEmails, listBoardKols,
   listMeetingParticipants, inviteMeetingParticipants, removeMeetingParticipant,
 } from '../../services/api';
 import { errorMessage } from '../../utils/apiError';
 import { MasterCombobox } from './BoardsTab';
 // Same fields as the Advisory Boards → KOLs form, from the same source.
-import { TIERS, EMPTY_KOL } from './KolsTab';   // `Field` is already defined below
 import { ConfigHint, isPlatformConfigured } from './MeetingsTab';
 import { MeetingWorkspace, ParticipantsSection } from './MeetingDetail';
 
@@ -111,37 +112,9 @@ export default function BoardDetail({ board: initialBoard, onBack, onChange, ini
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [initialSection]);
 
-  // A board's panel is drawn from BOTH directories: the advisory-board module's
-  // own KOL list (Advisory Boards → KOLs) and the KOL module's HCP profiles.
-  // Each entry carries a tagged id ("own:5" / "hcp:31") because a bare number
-  // is ambiguous once two sources are in play — that tag is what the backend
-  // stores in advisory_boards.kol_ids.
-  const loadKolDir = useCallback(async () => {
-    const [own, hcp] = await Promise.allSettled([
-      listBoardKols({ is_active: true }), listHCPs({ limit: 1000 }),
-    ]);
-    const rows = [];
-    if (own.status === 'fulfilled') {
-      for (const k of own.value.data || []) {
-        rows.push({
-          id: `own:${k.id}`, name: k.name, specialty: k.specialty,
-          affiliation: k.affiliation, country: k.country, email: k.email,
-          source: 'own', sourceLabel: 'Adboard KOL',
-        });
-      }
-    }
-    if (hcp.status === 'fulfilled') {
-      for (const h of hcp.value.data?.items || []) {
-        rows.push({
-          id: `hcp:${h.id}`, name: h.full_name, specialty: h.specialty,
-          affiliation: h.institution, country: h.country, email: h.email,
-          source: 'hcp', sourceLabel: 'KOL profile', profilePath: `/hcp/${h.id}`,
-        });
-      }
-    }
-    rows.sort((a, b) => (a.name || '').localeCompare(b.name || ''));
-    setKolDir(rows);
-  }, []);
+  // KOLs come from the KOL Database (ids like "dr:12"). The list also has anyone
+  // already on a board, such as an HCP profile picked before that.
+  const loadKolDir = useCallback(() => listBoardKols().then(r => setKolDir(r.data || [])).catch(() => {}), []);
   useEffect(() => { loadKolDir(); }, [loadKolDir]);
   useEffect(() => { setBoard(initialBoard); setDraft(initialBoard); }, [initialBoard]);
   useEffect(() => {
@@ -218,7 +191,9 @@ export default function BoardDetail({ board: initialBoard, onBack, onChange, ini
   // is the active one. Once we move past it, those services lock to view-only.
   // Whole-board edit/delete is allowed only while still in pre_meeting (i.e.
   // before any meeting on the board has gone live).
-  const canEditPhase = (phaseId) => phaseId === board.currentPhase;
+  const { can } = usePermissions();
+  const canEdit = can('advisory_boards.edit');
+  const canEditPhase = (phaseId) => canEdit && phaseId === board.currentPhase;
   const canEditBoard = board.currentPhase === 'pre_meeting';
 
   const filteredServices = SERVICES.filter(s => {
@@ -292,13 +267,13 @@ export default function BoardDetail({ board: initialBoard, onBack, onChange, ini
                 </div>
               </div>
               <div className="bd-actions">
-                <button className="btn btn-sm btn-primary" onClick={() => setShowCreateMeeting(true)}>
+                <button data-perm="advisory_boards.create" className="btn btn-sm btn-primary" onClick={() => setShowCreateMeeting(true)}>
                   <Video size={13} /> Create Meeting
                 </button>
                 {canEditBoard ? (
                   <>
-                    <button className="btn btn-sm btn-outline" onClick={() => setEditing(true)}><Edit3 size={13} /> Edit</button>
-                    <button className="btn btn-sm btn-ghost" onClick={remove} style={{ color: 'var(--color-error)' }}><Trash2 size={13} /></button>
+                    <button data-perm="advisory_boards.edit" className="btn btn-sm btn-outline" onClick={() => setEditing(true)}><Edit3 size={13} /> Edit</button>
+                    <button data-perm="advisory_boards.delete" className="btn btn-sm btn-ghost" onClick={remove} style={{ color: 'var(--color-error)' }}><Trash2 size={13} /></button>
                   </>
                 ) : (
                   <span className="bd-locked" title="Locked once the board moves past Pre-Meeting">
@@ -417,7 +392,7 @@ export default function BoardDetail({ board: initialBoard, onBack, onChange, ini
             ) : (
               <p className="bd-empty">
                 No objective captured yet.{' '}
-                {canEditBoard && <button className="btn-link" onClick={() => setEditing(true)}>Add one</button>}
+                {canEditBoard && <button data-perm="advisory_boards.edit" className="btn-link" onClick={() => setEditing(true)}>Add one</button>}
               </p>
             )}
 
@@ -458,7 +433,7 @@ export default function BoardDetail({ board: initialBoard, onBack, onChange, ini
             {(board.serviceIds || []).length === 0 ? (
               <p className="bd-empty" style={{ margin: '10px 0 0' }}>
                 Nothing selected yet.{' '}
-                <button className="btn-link" onClick={() => setSection('services')}>Pick services</button>
+                <button data-perm="advisory_boards.edit" className="btn-link" onClick={() => setSection('services')}>Pick services</button>
               </p>
             ) : (
               <div className="bd-phase-counts">
@@ -490,7 +465,7 @@ export default function BoardDetail({ board: initialBoard, onBack, onChange, ini
             {assignedKols.length === 0 ? (
               <p className="bd-empty" style={{ margin: '10px 0 0' }}>
                 No KOLs assigned yet.{' '}
-                <button className="btn-link" onClick={() => setSection('kols')}>Choose advisors</button>
+                <button data-perm="advisory_boards.edit" className="btn-link" onClick={() => setSection('kols')}>Choose advisors</button>
               </p>
             ) : (
               <ul className="bd-roster-list">
@@ -574,8 +549,7 @@ export default function BoardDetail({ board: initialBoard, onBack, onChange, ini
 
       {section === 'kols' && (
         <BoardKolsSection board={board} kolDir={kolDir} filteredKols={filteredKols}
-          kolQuery={kolQuery} setKolQuery={setKolQuery} persist={persist}
-          reloadKolDir={loadKolDir} />
+          kolQuery={kolQuery} setKolQuery={setKolQuery} persist={persist} />
       )}
 
       {section === 'services' && (
@@ -629,7 +603,7 @@ export default function BoardDetail({ board: initialBoard, onBack, onChange, ini
                       </div>
                       <div style={{ fontSize: '0.74rem', color: 'var(--color-text-secondary)', marginTop: 2 }}>
                         {phaseSelected} of {phaseServices.length} selected
-                        {!editable && phase.id !== board.currentPhase && (
+                        {canEdit && !editable && (
                           <> · only changeable while the board is in <strong>{phase.label}</strong></>
                         )}
                       </div>
@@ -758,7 +732,7 @@ function BoardTeamSection({ boardId }) {
         <select className="form-control" value={form.role} onChange={e => setForm(f => ({ ...f, role: e.target.value }))}>
           {TEAM_ROLES.map(r => <option key={r.id} value={r.id}>{r.label}</option>)}
         </select>
-        <button className="btn btn-primary" onClick={add} disabled={saving}>{saving ? <Loader size={15} className="spinning" /> : <><Plus size={14} /> Assign</>}</button>
+        <button data-perm="advisory_boards.edit" className="btn btn-primary" onClick={add} disabled={saving}>{saving ? <Loader size={15} className="spinning" /> : <><Plus size={14} /> Assign</>}</button>
       </div>
 
       {members.length === 0 ? (
@@ -773,7 +747,7 @@ function BoardTeamSection({ boardId }) {
               </div>
               <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
                 <span style={{ padding: '3px 10px', borderRadius: 999, fontSize: '0.72rem', fontWeight: 700, background: 'var(--color-violet-bg)', color: 'var(--color-violet)' }}>{teamRoleLabel(m.role)}</span>
-                <button className="btn btn-sm" onClick={() => remove(m)} title="Remove" style={{ ...ghostBtn, color: 'var(--color-error)' }}><Trash2 size={14} /></button>
+                <button data-perm="advisory_boards.edit" className="btn btn-sm" onClick={() => remove(m)} title="Remove" style={{ ...ghostBtn, color: 'var(--color-error)' }}><Trash2 size={14} /></button>
               </div>
             </div>
           ))}
@@ -830,7 +804,7 @@ function BoardCommsSection({ boardId }) {
           value={note} onChange={e => setNote(e.target.value)} style={{ resize: 'vertical', marginBottom: 12 }} />
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 10 }}>
           {EMAIL_ACTIONS.map(a => (
-            <button key={a.type} className="btn" onClick={() => send(a.type)} disabled={!!busy}
+            <button data-perm="advisory_boards.send" key={a.type} className="btn" onClick={() => send(a.type)} disabled={!!busy}
               style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: 3, textAlign: 'left',
                 border: '1px solid var(--color-border)', borderRadius: 8, padding: '12px 14px', background: 'var(--color-surface)', cursor: 'pointer' }}>
               <span style={{ display: 'flex', alignItems: 'center', gap: 6, fontWeight: 600, fontSize: '0.88rem' }}>
@@ -1225,7 +1199,7 @@ function BoardClientsSection({ boardId, boardClientName }) {
               People at the client who get a portal login. Separate from the board's Client field.
             </div>
           </div>
-          <button className="btn btn-primary btn-sm" onClick={() => setShowAdd(s => !s)}><Plus size={14} /> Add client</button>
+          <button data-perm="advisory_boards.edit" className="btn btn-primary btn-sm" onClick={() => setShowAdd(s => !s)}><Plus size={14} /> Add client</button>
         </div>
 
         {showAdd && (
@@ -1261,15 +1235,15 @@ function BoardClientsSection({ boardId, boardClientName }) {
                     <div style={{ fontSize: '0.8rem', color: 'var(--color-text-light)' }}>{c.email}{c.organization ? ` · ${c.organization}` : ''}</div>
                   </div>
                   <div style={{ display: 'flex', gap: 6 }}>
-                    <button className="btn btn-sm" onClick={() => sendInvite(c)} disabled={sendingId === c.id}
+                    <button data-perm="advisory_boards.send" className="btn btn-sm" onClick={() => sendInvite(c)} disabled={sendingId === c.id}
                       title={c.invite_sent_at ? 'Re-send the portal link by email' : 'Email the portal link to this client'}
                       style={ghostBtn}>
                       {sendingId === c.id ? <Loader size={14} className="spinning" /> : <Send size={14} />}
                       {c.invite_sent_at ? ' Re-send' : ' Send invite'}
                     </button>
-                    <button className="btn btn-sm" onClick={() => copyLink(c)} title="Copy portal link"
+                    <button data-perm="advisory_boards.edit" className="btn btn-sm" onClick={() => copyLink(c)} title="Copy portal link"
                       style={ghostBtn}>{copiedId === c.id ? <><CheckCircle2 size={14} /> Copied</> : <><Copy size={14} /> Copy link</>}</button>
-                    <button className="btn btn-sm" onClick={() => (c.has_password ? clearPassword(c) : setPassword(c))}
+                    <button data-perm="advisory_boards.edit" className="btn btn-sm" onClick={() => (c.has_password ? clearPassword(c) : setPassword(c))}
                       disabled={pwBusyId === c.id}
                       title={c.has_password ? 'Remove the portal password' : 'Set a portal password'}
                       style={ghostBtn}>
@@ -1277,11 +1251,11 @@ function BoardClientsSection({ boardId, boardClientName }) {
                       {c.has_password ? ' Password set' : ' Set password'}
                     </button>
                     {c.has_password && (
-                      <button className="btn btn-sm" onClick={() => setPassword(c)} disabled={pwBusyId === c.id}
+                      <button data-perm="advisory_boards.edit" className="btn btn-sm" onClick={() => setPassword(c)} disabled={pwBusyId === c.id}
                         title="Replace the portal password" style={ghostBtn}><RefreshCw size={14} /> Reset</button>
                     )}
-                    <button className="btn btn-sm" onClick={() => regen(c)} title="Regenerate link" style={ghostBtn}><RefreshCw size={14} /></button>
-                    <button className="btn btn-sm" onClick={() => remove(c)} title="Remove client" style={{ ...ghostBtn, color: 'var(--color-error)' }}><Trash2 size={14} /></button>
+                    <button data-perm="advisory_boards.edit" className="btn btn-sm" onClick={() => regen(c)} title="Regenerate link" style={ghostBtn}><RefreshCw size={14} /></button>
+                    <button data-perm="advisory_boards.edit" className="btn btn-sm" onClick={() => remove(c)} title="Remove client" style={{ ...ghostBtn, color: 'var(--color-error)' }}><Trash2 size={14} /></button>
                   </div>
                 </div>
                 {newPassword?.clientId === c.id && newPassword.password && (
@@ -1391,24 +1365,22 @@ function BoardWorkspaceSection({ boardId, initialPhase = 'pre' }) {
 // A KOL on the board is a participant of the board's meeting, so selecting one
 // does both: adds them to `kol_ids` (cost, overview) and invites them to the
 // meeting (personal login link by email). Unselecting undoes both.
-const kolKeyOf = (p) => (p.hcp_id ? `hcp:${p.hcp_id}` : p.board_kol_id ? `own:${p.board_kol_id}` : null);
+const kolKeyOf = (p) => (p.dr_contact_id ? `dr:${p.dr_contact_id}` : p.hcp_id ? `hcp:${p.hcp_id}`
+  : p.board_kol_id ? `own:${p.board_kol_id}` : null);
 const kolInvitee = (kolId) => {
   const [src, id] = String(kolId).split(':');
   // KOLs speak in the meeting — and only people who can speak are recorded.
-  return src === 'own'
-    ? { board_kol_id: Number(id), role: 'panel_member' }
+  return src === 'dr'
+    ? { dr_contact_id: Number(id), role: 'panel_member' }
     : { hcp_id: Number(id), role: 'panel_member' };
 };
 
-function BoardKolsSection({ board, kolDir, filteredKols, kolQuery, setKolQuery, persist, reloadKolDir }) {
+function BoardKolsSection({ board, kolDir, filteredKols, kolQuery, setKolQuery, persist }) {
   const [meeting, setMeeting] = useState(null);
   const [parts, setParts] = useState([]);
   const [reloadKey, setReloadKey] = useState(0);
   const [busyId, setBusyId] = useState(null);
   const [err, setErr] = useState('');
-  const [creating, setCreating] = useState(false);
-  const [newKol, setNewKol] = useState(EMPTY_KOL);
-  const [saving, setSaving] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -1425,8 +1397,13 @@ function BoardKolsSection({ board, kolDir, filteredKols, kolQuery, setKolQuery, 
       .catch(e => setErr(errorMessage(e)));
   }, [meeting, reloadKey]);
 
+  const canEdit = usePermissions().can('advisory_boards.edit');
   const kolIds = board.kolIds || [];
   const assignedKols = kolIds.map(id => kolDir.find(k => k.id === id)).filter(Boolean);
+  // Doctors on this board first; the rest are found by searching.
+  const pickable = filteredKols.filter(k => k.source === 'dr' || kolIds.includes(k.id))
+    .sort((a, b) => kolIds.includes(b.id) - kolIds.includes(a.id));
+  const shownKols = pickable.slice(0, Math.max(60, assignedKols.length));
   const participantByKey = new Map(parts.map(p => [kolKeyOf(p), p]).filter(([k]) => k));
   const notInvited = kolIds.filter(id => !participantByKey.has(id));
   const refresh = () => setReloadKey(k => k + 1);
@@ -1452,32 +1429,6 @@ function BoardKolsSection({ board, kolDir, filteredKols, kolQuery, setKolQuery, 
     }
   };
 
-  // Add a KOL to the directory without leaving the board, then assign + invite
-  // them straight away — that is why you are on this tab.
-  const createAndInvite = async () => {
-    const name = newKol.name.trim();
-    if (!name) { setErr('KOL name is required.'); return; }
-    setSaving(true); setErr('');
-    try {
-      const r = await createBoardKol({
-        name,
-        specialty: newKol.specialty, affiliation: newKol.affiliation,
-        country: newKol.country, email: newKol.email, phone: newKol.phone,
-        tier: newKol.tier, notes: newKol.notes,
-      });
-      const id = `own:${r.data.id}`;
-      await reloadKolDir();
-      if (await persist({ kolIds: [...kolIds, id] }) && meeting) {
-        await inviteMeetingParticipants(meeting.id, [kolInvitee(id)]);
-      }
-      setNewKol(EMPTY_KOL); setCreating(false);
-    } catch (e) {
-      setErr(errorMessage(e, 'Could not add the KOL.'));
-    } finally {
-      setSaving(false); refresh();
-    }
-  };
-
   const inviteMissing = async () => {
     if (!meeting || notInvited.length === 0) return;
     setBusyId('all'); setErr('');
@@ -1499,10 +1450,10 @@ function BoardKolsSection({ board, kolDir, filteredKols, kolQuery, setKolQuery, 
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12, gap: 12, flexWrap: 'wrap' }}>
           <h4 style={{ margin: 0 }}>KOLs ({assignedKols.length})</h4>
           <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
-            <input className="form-control" placeholder="Search KOL directory…" value={kolQuery} onChange={e => setKolQuery(e.target.value)} style={{ minWidth: 240 }} />
-            <button className="btn btn-sm btn-primary" onClick={() => { setCreating(c => !c); setErr(''); }}>
-              <Plus size={13} /> New KOL
-            </button>
+            <input className="form-control" placeholder="Search KOL Database…" value={kolQuery} onChange={e => setKolQuery(e.target.value)} style={{ minWidth: 240 }} />
+            <Link data-perm="kol_database.create" className="btn btn-sm btn-outline" to="/assessments?tab=dr-comms">
+              <Plus size={13} /> Add in KOL Database
+            </Link>
           </div>
         </div>
         <p style={{ margin: '0 0 12px', fontSize: '0.85rem', color: 'var(--color-text-secondary)' }}>
@@ -1514,74 +1465,22 @@ function BoardKolsSection({ board, kolDir, filteredKols, kolQuery, setKolQuery, 
         {meeting && notInvited.length > 0 && (
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap', marginBottom: 10, padding: '8px 12px', background: 'var(--color-warning-bg)', color: 'var(--color-warning-text)', borderRadius: 6, fontSize: '0.84rem' }}>
             <span>{notInvited.length} KOL{notInvited.length === 1 ? ' is' : 's are'} on the board but not invited to the meeting yet.</span>
-            <button className="btn btn-sm btn-primary" onClick={inviteMissing} disabled={busyId === 'all'}>
+            <button data-perm="advisory_boards.edit" className="btn btn-sm btn-primary" onClick={inviteMissing} disabled={busyId === 'all'}>
               <Send size={12} /> {busyId === 'all' ? 'Inviting…' : 'Invite now'}
             </button>
           </div>
         )}
-        {creating && (
-          <div className="card" style={{ padding: 14, marginBottom: 10, display: 'flex', flexDirection: 'column', gap: 10 }}>
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 12 }}>
-              <Field label="Full name *">
-                <input className="form-control" value={newKol.name} autoFocus placeholder="Dr. Jane Doe"
-                  onChange={e => setNewKol(k => ({ ...k, name: e.target.value }))} />
-              </Field>
-              <Field label="Specialty">
-                <input className="form-control" value={newKol.specialty} placeholder="Oncology"
-                  onChange={e => setNewKol(k => ({ ...k, specialty: e.target.value }))} />
-              </Field>
-              <Field label="Affiliation">
-                <input className="form-control" value={newKol.affiliation} placeholder="Hospital / institution"
-                  onChange={e => setNewKol(k => ({ ...k, affiliation: e.target.value }))} />
-              </Field>
-              <Field label="Country">
-                <input className="form-control" value={newKol.country} placeholder="India"
-                  onChange={e => setNewKol(k => ({ ...k, country: e.target.value }))} />
-              </Field>
-              <Field label="Email">
-                <input className="form-control" type="email" value={newKol.email}
-                  onChange={e => setNewKol(k => ({ ...k, email: e.target.value }))} />
-              </Field>
-              <Field label="Phone">
-                <input className="form-control" value={newKol.phone}
-                  onChange={e => setNewKol(k => ({ ...k, phone: e.target.value }))} />
-              </Field>
-              <Field label="Tier">
-                <select className="form-control" value={newKol.tier}
-                  onChange={e => setNewKol(k => ({ ...k, tier: e.target.value }))}>
-                  {TIERS.map(t => <option key={t.id} value={t.id}>{t.label}</option>)}
-                </select>
-              </Field>
-              <Field label="Notes" full>
-                <textarea className="form-control" rows={2} value={newKol.notes}
-                  placeholder="Areas of expertise, conflicts of interest, prior engagements…"
-                  onChange={e => setNewKol(k => ({ ...k, notes: e.target.value }))} />
-              </Field>
-            </div>
-            <div style={{ fontSize: '0.76rem', color: 'var(--color-text-light)' }}>
-              Saved to your KOL list (Advisory Boards → KOLs), added to this board and invited to the
-              meeting. Without an email address they are added but nothing can be sent.
-            </div>
-            <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
-              <button className="btn btn-ghost" onClick={() => { setCreating(false); setNewKol(EMPTY_KOL); setErr(''); }}>Cancel</button>
-              <button className="btn btn-primary" onClick={createAndInvite} disabled={saving || !newKol.name.trim()}>
-                {saving ? 'Saving…' : 'Add & invite'}
-              </button>
-            </div>
-          </div>
-        )}
         {kolDir.length === 0 ? (
           <div className="card" style={{ padding: 30, textAlign: 'center', color: 'var(--color-text-secondary)' }}>
-            No KOLs available yet. Add them on the <strong>KOLs</strong> tab of Advisory
-            Boards, or in the <strong>KOL</strong> module — a board can draw from either.
+            No KOLs to pick yet. Add doctors in the <strong>KOL Database</strong> and select them here.
           </div>
         ) : (
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(260px, 1fr))', gap: 10 }}>
-            {filteredKols.map(k => {
+            {shownKols.map(k => {
               const assigned = kolIds.includes(k.id);
               const p = participantByKey.get(k.id);
               return (
-                <button key={k.id} onClick={() => toggle(k)} disabled={!!busyId} className="card" style={{
+                <button key={k.id} onClick={() => toggle(k)} disabled={!!busyId || !canEdit} className="card" style={{
                   padding: 12, textAlign: 'left', cursor: busyId ? 'wait' : 'pointer',
                   border: `1px solid ${assigned ? 'var(--color-primary)' : 'var(--color-border-light)'}`,
                   background: assigned ? 'var(--color-primary-bg)' : 'var(--color-surface)',
@@ -1594,11 +1493,6 @@ function BoardKolsSection({ board, kolDir, filteredKols, kolQuery, setKolQuery, 
                       : assigned ? <CheckCircle2 size={16} style={{ color: 'var(--color-primary)' }} /> : <Circle size={16} style={{ color: 'var(--color-text-light)' }} />}
                   </div>
                   <div style={{ fontSize: '0.78rem', color: 'var(--color-text-secondary)' }}>{k.specialty || '—'}</div>
-                  <span style={{
-                    alignSelf: 'flex-start', fontSize: '0.66rem', fontWeight: 700, padding: '1px 7px',
-                    borderRadius: 999, background: 'var(--color-surface-raised)',
-                    color: k.source === 'hcp' ? 'var(--color-primary)' : 'var(--color-text-secondary)',
-                  }}>{k.sourceLabel}</span>
                   <div style={{ fontSize: '0.74rem', color: 'var(--color-text-light)' }}>{[k.affiliation, k.country].filter(Boolean).join(' • ') || '—'}</div>
                   {assigned && (
                     <div style={{ fontSize: '0.72rem', fontWeight: 600, color: p ? 'var(--color-success)' : 'var(--color-warning-text)' }}>
@@ -1609,6 +1503,11 @@ function BoardKolsSection({ board, kolDir, filteredKols, kolQuery, setKolQuery, 
               );
             })}
           </div>
+        )}
+        {pickable.length > shownKols.length && (
+          <p style={{ margin: '10px 0 0', fontSize: '0.84rem', color: 'var(--color-text-secondary)' }}>
+            Showing {shownKols.length} of {pickable.length} doctors. Search by name, speciality, hospital or region to find the others.
+          </p>
         )}
       </div>
 
@@ -1664,7 +1563,7 @@ function BoardMeetingsSection({ boardId, boardTitle }) {
     <div>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12, gap: 12, flexWrap: 'wrap' }}>
         <h4 style={{ margin: 0 }}>Meeting for "{boardTitle}"</h4>
-        <button className="btn btn-sm btn-primary" onClick={() => setShowCreate(true)}>
+        <button data-perm="advisory_boards.create" className="btn btn-sm btn-primary" onClick={() => setShowCreate(true)}>
           {boardMeeting
             ? <><Calendar size={14} /> Schedule meeting</>
             : <><Plus size={14} /> New Meeting</>}
@@ -1684,7 +1583,7 @@ function BoardMeetingsSection({ boardId, boardTitle }) {
           <p style={{ margin: '0 0 12px', color: 'var(--color-text-secondary)', fontSize: '0.9rem' }}>
             No meetings scheduled for this board yet.
           </p>
-          <button className="btn btn-sm btn-primary" onClick={() => setShowCreate(true)}>
+          <button data-perm="advisory_boards.create" className="btn btn-sm btn-primary" onClick={() => setShowCreate(true)}>
             <Plus size={13} /> Schedule first meeting
           </button>
         </div>

@@ -7,7 +7,7 @@ from pydantic import BaseModel
 
 from app.core.config import settings
 from app.core.database import get_db
-from app.core.security import get_current_admin, get_current_user, decode_token
+from app.core.security import get_current_admin, get_current_user, decode_token, workspace_of
 from app.models.master_data import MasterData, MasterDataType, USER_MANAGED_TYPES, parse_keywords
 from app.models.user import User
 
@@ -89,7 +89,8 @@ def _maybe_user(token: Optional[str], db: Session) -> Optional[User]:
         uid = payload.get("sub")
         if uid is None:
             return None
-        return db.query(User).filter(User.id == int(uid)).first()
+        user = db.query(User).filter(User.id == int(uid)).first()
+        return workspace_of(user, db)[0] if user else None
     except HTTPException:
         return None
 

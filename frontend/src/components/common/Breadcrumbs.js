@@ -12,6 +12,7 @@ const LABELS = {
   polling: 'Polling',
   'live-polls': 'Live Polls',
   account: 'My Account',
+  team: 'Users & Roles',
   hcp: 'HCP',
   new: 'New Assessment',
   results: 'Results',
@@ -24,6 +25,7 @@ const LABELS = {
 // The KOL page's tabs are sidebar items under KOL; the trail names the one open.
 const KOL_TITLES = {
   'dr-comms': 'KOL Database',
+  conferences: 'Conference Calendar',
   assessments: 'KOL Assessment',
   'form-links': 'KOL Assessment Forms',
   'find-kols': 'Find New KOLs',

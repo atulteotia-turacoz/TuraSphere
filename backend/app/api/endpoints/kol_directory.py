@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session
 
 from app.core.database import SessionLocal, get_db
 from app.core.security import get_current_user
+from app.core.workspace import across_members, all_members, can
 from app.models.hcp import HCPProfile
 from app.models.kol_directory import KOLDirectoryEntry
 from app.models.kol_pending import KOLPendingEntry
@@ -22,6 +23,7 @@ from app.schemas.kol_directory import (
 )
 from app.services import ctri_service, ctri_store, kol_export
 from app.services.ctri_service import CTRICaptchaError, CTRIError
+from app.services.kol_unify import move_directory_kols
 from app.services.name_titles import split_title
 from app.services.experience_backfill import backfill_experience
 from app.services.kol_enrichment_jobs import run_enrichment
@@ -104,6 +106,7 @@ def normalize_phones(value: Optional[str]) -> set[str]:
     return numbers
 
 
+@across_members
 def _existing_phones(db: Session, user_id: int, exclude_id: Optional[int] = None) -> set[str]:
     query = db.query(KOLDirectoryEntry.contact_no).filter(
         KOLDirectoryEntry.user_id == user_id,
@@ -112,6 +115,13 @@ def _existing_phones(db: Session, user_id: int, exclude_id: Optional[int] = None
     if exclude_id is not None:
         query = query.filter(KOLDirectoryEntry.id != exclude_id)
     return {n for (value,) in query.all() for n in normalize_phones(value)}
+
+
+@across_members
+def _entry_where(db: Session, *conds) -> Optional[KOLDirectoryEntry]:
+    """First matching KOL, including those a team member has no access to: the
+    e-mail is unique per account, whoever added it."""
+    return db.query(KOLDirectoryEntry).filter(*conds).first()
 
 
 def _clashing_phone(contact_no: Optional[str], taken: Iterable[str]) -> Optional[str]:
@@ -124,6 +134,8 @@ def _clashing_phone(contact_no: Optional[str], taken: Iterable[str]) -> Optional
 
 
 def _scoped(query, current_user: User):
+    """The KOLs Find New KOLs shows: this account's, minus those moved to the KOL Database."""
+    query = query.filter(KOLDirectoryEntry.moved_contact_id.is_(None))
     if current_user.role == "user":
         return query.filter(KOLDirectoryEntry.user_id == current_user.id)
     return query
@@ -266,13 +278,10 @@ def create_kol(data: KOLCreate, db: Session = Depends(get_db),
     contact_no = (data.contact_no or "").strip() or None
 
     if email:
-        existing = (
-            db.query(KOLDirectoryEntry)
-            .filter(KOLDirectoryEntry.user_id == current_user.id, KOLDirectoryEntry.email == email)
-            .first()
-        )
+        existing = _entry_where(db, KOLDirectoryEntry.user_id == current_user.id, KOLDirectoryEntry.email == email)
         if existing:
-            raise HTTPException(status_code=409, detail=f"A KOL with email {email} already exists")
+            place = " in the KOL Database" if existing.moved_contact_id else ""
+            raise HTTPException(status_code=409, detail=f"A KOL with email {email} already exists{place}")
 
     clash = _clashing_phone(contact_no, _existing_phones(db, current_user.id))
     if clash:
@@ -306,11 +315,12 @@ def bulk_create_kols(data: KOLBulkCreate, db: Session = Depends(get_db),
     earlier in this same batch. Both keys are checked, so a repeated phone is
     caught even when the email is new.
     """
-    existing_emails = {
-        e.lower() for (e,) in db.query(KOLDirectoryEntry.email)
-        .filter(KOLDirectoryEntry.user_id == current_user.id, KOLDirectoryEntry.email.isnot(None))
-        .all() if e
-    }
+    with all_members(db):
+        existing_emails = {
+            e.lower() for (e,) in db.query(KOLDirectoryEntry.email)
+            .filter(KOLDirectoryEntry.user_id == current_user.id, KOLDirectoryEntry.email.isnot(None))
+            .all() if e
+        }
     existing_phones = _existing_phones(db, current_user.id)
 
     created, skipped = [], 0
@@ -362,21 +372,13 @@ def add_hcp_to_directory(hcp_id: int, db: Session = Depends(get_db),
     if current_user.role == "user" and hcp.user_id != current_user.id:
         raise HTTPException(status_code=403, detail="Access denied")
 
-    existing = (
-        db.query(KOLDirectoryEntry)
-        .filter(KOLDirectoryEntry.user_id == current_user.id, KOLDirectoryEntry.hcp_id == hcp.id)
-        .first()
-    )
+    existing = _entry_where(db, KOLDirectoryEntry.user_id == current_user.id, KOLDirectoryEntry.hcp_id == hcp.id)
     if existing:
         raise HTTPException(status_code=409, detail="This HCP is already in the KOL database")
 
     email = (hcp.email or "").strip() or None
     if email:
-        dupe = (
-            db.query(KOLDirectoryEntry)
-            .filter(KOLDirectoryEntry.user_id == current_user.id, KOLDirectoryEntry.email == email)
-            .first()
-        )
+        dupe = _entry_where(db, KOLDirectoryEntry.user_id == current_user.id, KOLDirectoryEntry.email == email)
         if dupe:
             raise HTTPException(status_code=409, detail=f"A KOL with email {email} already exists")
 
@@ -412,15 +414,8 @@ def update_kol(entry_id: int, data: KOLUpdate, db: Session = Depends(get_db),
 
     email = (fields.get("email") or "").strip() or None
     if email and email.lower() != (entry.email or "").lower():
-        dupe = (
-            db.query(KOLDirectoryEntry)
-            .filter(
-                KOLDirectoryEntry.user_id == entry.user_id,
-                KOLDirectoryEntry.email == email,
-                KOLDirectoryEntry.id != entry.id,
-            )
-            .first()
-        )
+        dupe = _entry_where(db, KOLDirectoryEntry.user_id == entry.user_id,
+                            KOLDirectoryEntry.email == email, KOLDirectoryEntry.id != entry.id)
         if dupe:
             raise HTTPException(status_code=409, detail=f"A KOL with email {email} already exists")
 
@@ -576,6 +571,8 @@ def _missing_experience(db: Session, model, current_user: User):
     q = db.query(model.id).filter(model.experience_years.is_(None))
     if model is KOLPendingEntry:
         q = q.filter(KOLPendingEntry.status == "pending")
+    else:
+        q = q.filter(KOLDirectoryEntry.moved_contact_id.is_(None))
     if current_user.role == "user":
         q = q.filter(model.user_id == current_user.id)
     return [i for (i,) in q.all()]
@@ -662,6 +659,20 @@ def experience_fetch(background: BackgroundTasks,
     if ids_pen:
         background.add_task(backfill_experience, KOLPendingEntry, ids_pen, current_user.id, use_search)
     return {"queued": len(ids_dir) + len(ids_pen), "directory": len(ids_dir), "pending": len(ids_pen)}
+
+
+@router.post("/move-to-database")
+def move_to_database(data: KOLDeleteBulk, db: Session = Depends(get_db),
+                     current_user: User = Depends(get_current_user)):
+    """Move KOLs to the KOL Database. They leave this list; a doctor already there
+    is not added twice, only their blanks are filled."""
+    if not can(db, "kol_database.create"):
+        raise HTTPException(status_code=403, detail="You don't have the \"Create\" permission for KOL Database. "
+                                                    "Ask your organisation admin.")
+    rows = db.query(KOLDirectoryEntry).filter(
+        KOLDirectoryEntry.user_id == current_user.id, KOLDirectoryEntry.id.in_(data.ids),
+        KOLDirectoryEntry.moved_contact_id.is_(None)).order_by(KOLDirectoryEntry.id).all()
+    return move_directory_kols(db, current_user.id, rows)
 
 
 @router.post("/delete/bulk")

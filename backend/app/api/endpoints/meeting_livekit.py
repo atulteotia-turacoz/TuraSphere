@@ -21,6 +21,7 @@ from sqlalchemy.orm import Session
 from app.core.config import settings
 from app.core.database import get_db
 from app.core.security import get_current_user
+from app.core.workspace import actor
 from app.models.user import User
 from app.models.meeting import BoardMeeting
 from app.models.meeting_participant import MeetingParticipant
@@ -88,8 +89,8 @@ def get_livekit_token(
     is_organizer = _is_organizer_or_admin(current_user, meeting)
     return _token_response(
         db, meeting,
-        identity=f"user-{current_user.id}",
-        display_name=current_user.full_name or current_user.email,
+        identity=f"user-{actor(current_user).id}",
+        display_name=actor(current_user).full_name or actor(current_user).email,
         role="organizer" if is_organizer else "team",
         is_organizer=is_organizer,
         can_speak=True,

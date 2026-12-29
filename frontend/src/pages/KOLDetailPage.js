@@ -130,7 +130,7 @@ export default function KOLDetailPage() {
   };
 
   const handleDelete = async () => {
-    if (!window.confirm(`Remove ${kolName(kol, 'this KOL')} from the KOL database?`)) return;
+    if (!window.confirm(`Remove ${kolName(kol, 'this KOL')} from Find New KOLs?`)) return;
     try {
       await deleteKOL(kol.id);
       navigate(BACK_TO);
@@ -174,7 +174,9 @@ export default function KOLDetailPage() {
   return (
     <div>
       <div style={{ marginBottom: 16 }}>
-        <Link to={BACK_TO} className="btn btn-ghost btn-sm"><ArrowLeft size={16} /> Back to Find KOLs</Link>
+        {kol.moved_contact_id
+          ? <Link to="/assessments?tab=dr-comms" className="btn btn-ghost btn-sm"><ArrowLeft size={16} /> Back to KOL Database</Link>
+          : <Link to={BACK_TO} className="btn btn-ghost btn-sm"><ArrowLeft size={16} /> Back to Find KOLs</Link>}
       </div>
 
       {error && (
@@ -209,10 +211,12 @@ export default function KOLDetailPage() {
           </div>
         </div>
         <div style={{ display: 'flex', gap: 8, flexShrink: 0 }}>
-          <button className="btn btn-outline btn-sm" onClick={openEdit}><Pencil size={14} /> Edit</button>
-          <button className="btn btn-sm btn-ghost" onClick={handleDelete} style={{ color: 'var(--color-error)' }}>
-            <Trash2 size={14} /> Remove
-          </button>
+          <button data-perm="find_kols.edit" className="btn btn-outline btn-sm" onClick={openEdit}><Pencil size={14} /> Edit</button>
+          {!kol.moved_contact_id && (
+            <button data-perm="find_kols.delete" className="btn btn-sm btn-ghost" onClick={handleDelete} style={{ color: 'var(--color-error)' }}>
+              <Trash2 size={14} /> Remove
+            </button>
+          )}
         </div>
       </div>
 
@@ -257,7 +261,7 @@ export default function KOLDetailPage() {
 
           <div className="card" style={{ padding: '16px 20px' }}>
             <CTRITrialsView record={kol} action={!ctriOpen && (
-              <button className="btn btn-sm btn-ghost" style={{ fontSize: '0.72rem' }} onClick={() => setCtriOpen(true)}
+              <button data-perm="find_kols.edit" className="btn btn-sm btn-ghost" style={{ fontSize: '0.72rem' }} onClick={() => setCtriOpen(true)}
                 title="Search CTRI by this KOL's name">
                 <ClipboardList size={12} /> {kol.ctri ? 'Update from CTRI' : 'Check CTRI'}
               </button>

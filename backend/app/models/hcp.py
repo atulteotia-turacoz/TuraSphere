@@ -5,6 +5,7 @@ from sqlalchemy import Column, Integer, String, Float, Text, DateTime, Enum, For
 from sqlalchemy.orm import relationship
 
 from app.core.database import Base
+from app.models.org import MemberOwned
 
 
 class HCPType(str, enum.Enum):
@@ -19,7 +20,7 @@ class HCPStatus(str, enum.Enum):
     assessed = "assessed"
 
 
-class HCPProfile(Base):
+class HCPProfile(MemberOwned, Base):
     __tablename__ = "hcp_profiles"
 
     id = Column(Integer, primary_key=True, index=True, autoincrement=True)

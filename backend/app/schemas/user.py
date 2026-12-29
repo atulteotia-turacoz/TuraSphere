@@ -20,6 +20,7 @@ class UserCreate(UserBase):
 class UserLogin(BaseModel):
     email: str
     password: str
+    account_id: Optional[int] = None    # a doctor choosing between organisations
 
 
 class UserUpdate(BaseModel):
@@ -45,6 +46,11 @@ class UserResponse(UserBase):
     ai_enabled: Optional[bool] = True
     granted_service_list: Optional[list] = None
     effective_services: Optional[list] = None
+    # Set on a team member: the organisation admin's user id, and what their roles
+    # allow ("surveys.edit"). permissions is null for accounts that are not limited.
+    org_owner_id: Optional[int] = None
+    permissions: Optional[list] = None
+    is_org_admin: Optional[bool] = None
     created_at: datetime
 
     model_config = ConfigDict(from_attributes=True)
@@ -62,6 +68,8 @@ class TokenUser(BaseModel):
 
 
 class Token(BaseModel):
-    access_token: str
+    access_token: Optional[str] = None
     token_type: str = "bearer"
     user: Optional[TokenUser] = None
+    # A doctor whose login works for several organisations picks one: [{id, organization}]
+    choose: Optional[list] = None

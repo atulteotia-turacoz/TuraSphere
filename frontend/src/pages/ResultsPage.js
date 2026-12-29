@@ -737,7 +737,7 @@ export default function ResultsPage() {
                                     hcpInstitution={hcp?.institution}
                                     hcpSpecialty={hcp?.specialty}
                                   />
-                                  <button type="button" onClick={() => startEdit(ps)}
+                                  <button data-perm="assessments.edit" type="button" onClick={() => startEdit(ps)}
                                     style={{
                                       background: 'none', border: 'none', padding: '4px 0 0',
                                       cursor: 'pointer', color: awaiting ? 'var(--color-warning)' : 'var(--color-primary)',
@@ -814,7 +814,7 @@ export default function ResultsPage() {
               )}
             </div>
             <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-            <button
+            <button data-perm="assessments.approve"
               className="btn btn-primary"
               onClick={handleApproveAll}
               disabled={approving || allVerified || blocked}
@@ -822,7 +822,7 @@ export default function ResultsPage() {
             >
               <CheckCircle size={16} /> {approving ? 'Approving...' : allVerified ? 'Approved' : 'Approve'}
             </button>
-            <button
+            <button data-perm="assessments.approve"
               className="btn btn-danger"
               onClick={() => { setRejectOpen(true); setRejectError(''); }}
               disabled={rejecting || rejected || rejectOpen}
@@ -873,16 +873,16 @@ export default function ResultsPage() {
 
       {/* Action Buttons */}
       <div style={{ display: 'flex', gap: '12px', marginBottom: '24px', flexWrap: 'wrap' }}>
-        <button className="btn btn-primary" onClick={handleExport}>
+        <button data-perm="assessments.export" className="btn btn-primary" onClick={handleExport}>
           <Download size={16} /> Download CSV
         </button>
-        <button className="btn btn-primary" onClick={handleDownloadPDF} disabled={downloadingPdf}>
+        <button data-perm="assessments.export" className="btn btn-primary" onClick={handleDownloadPDF} disabled={downloadingPdf}>
           <Download size={16} /> {downloadingPdf ? 'Preparing PDF...' : 'Download PDF'}
         </button>
         <button className="btn btn-outline" onClick={handleAudit}>
           <FileText size={16} /> {showAudit ? 'Hide' : 'View'} Audit Trail
         </button>
-        <Link to={`/hcp/${id}/reassess`} className="btn btn-outline"
+        <Link data-perm="assessments.edit" to={`/hcp/${id}/reassess`} className="btn btn-outline"
               title="Open this HCP's details pre-filled, edit what has changed, and score again">
           <RefreshCw size={16} /> Re-assessment
         </Link>

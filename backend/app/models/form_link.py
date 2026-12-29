@@ -3,6 +3,7 @@ from datetime import datetime
 from sqlalchemy import Column, Integer, String, Text, DateTime, Enum, ForeignKey, Boolean
 from sqlalchemy.orm import relationship
 from app.core.database import Base
+from app.models.org import MemberOwned
 
 
 class FormSubmissionStatus(str, enum.Enum):
@@ -12,7 +13,7 @@ class FormSubmissionStatus(str, enum.Enum):
     failed = "failed"
 
 
-class FormLink(Base):
+class FormLink(MemberOwned, Base):
     __tablename__ = "form_links"
 
     id = Column(Integer, primary_key=True, index=True, autoincrement=True)

@@ -132,30 +132,30 @@ export default function MeetingDetail({ meetingId, onBack }) {
           </div>
           <div className="bd-actions">
             {(status === 'scheduled' || status === 'live') && (
-              <button className="btn btn-sm btn-ghost" onClick={() => setEditOpen(true)}
+              <button data-perm="advisory_boards.edit" className="btn btn-sm btn-ghost" onClick={() => setEditOpen(true)}
                 title="Edit title, agenda, date, duration and format">
                 <Edit3 size={13} /> Edit
               </button>
             )}
             {joinable && (
-              <button className="btn btn-sm btn-primary"
+              <button data-perm="advisory_boards.host" className="btn btn-sm btn-primary"
                 onClick={() => window.open(`/meeting-room/${meeting.id}`, '_blank')}
                 title="Join in this app — you get host controls, recording and transcript">
                 <Video size={13} /> Join
               </button>
             )}
             {status === 'scheduled' && (
-              <button className="btn btn-sm btn-outline" onClick={() => setStatus('start')} disabled={statusBusy}>
+              <button data-perm="advisory_boards.host" className="btn btn-sm btn-outline" onClick={() => setStatus('start')} disabled={statusBusy}>
                 <Play size={13} /> Start
               </button>
             )}
             {status === 'live' && (
-              <button className="btn btn-sm btn-outline" onClick={() => setStatus('end')} disabled={statusBusy}>
+              <button data-perm="advisory_boards.host" className="btn btn-sm btn-outline" onClick={() => setStatus('end')} disabled={statusBusy}>
                 <Square size={13} /> End
               </button>
             )}
             {(status === 'completed' || status === 'cancelled') && (
-              <button className="btn btn-sm btn-outline" onClick={() => setStatus('reopen')} disabled={statusBusy}
+              <button data-perm="advisory_boards.host" className="btn btn-sm btn-outline" onClick={() => setStatus('reopen')} disabled={statusBusy}
                 title="Reopen this meeting so it can be started again">
                 <RotateCcw size={13} /> Reopen
               </button>
@@ -418,7 +418,7 @@ function MeetingPlatformCard({ meeting, onChange }) {
                 </option>
               ))}
             </select>
-            <button className="btn btn-sm btn-primary" onClick={provision} disabled={busy}>
+            <button data-perm="advisory_boards.edit" className="btn btn-sm btn-primary" onClick={provision} disabled={busy}>
               <Video size={13} /> {busy ? 'Creating…' : (meeting.join_url ? 'Re-create link' : 'Create meeting link')}
             </button>
           </div>
@@ -610,7 +610,7 @@ function AgendaSection({ meetingId }) {
               <div style={{ fontSize: '0.75rem', color: 'var(--color-text-secondary)' }}>{it.duration_minutes} min</div>
             )}
           </div>
-          <button onClick={() => remove(it.id)} style={iconBtnStyle}><Trash2 size={13} /></button>
+          <button data-perm="advisory_boards.edit" onClick={() => remove(it.id)} style={iconBtnStyle}><Trash2 size={13} /></button>
         </div>
       ))}
       {adding && (
@@ -787,20 +787,20 @@ export function ParticipantsSection({ meetingId, title = 'Participants', reloadK
                   {p.joined_at && <span style={{ color: 'var(--color-success)' }}>• joined</span>}
                 </div>
               </div>
-              <button onClick={() => resend(p)} title="Resend invite email (personal login link)" style={iconBtnStyle} disabled={resendingId === p.id || !p.join_token}>
+              <button data-perm="advisory_boards.send" onClick={() => resend(p)} title="Resend invite email (personal login link)" style={iconBtnStyle} disabled={resendingId === p.id || !p.join_token}>
                 <Send size={13} />
               </button>
-              <button onClick={() => copyLink(p)} title="Copy personal join link" style={iconBtnStyle} disabled={!p.join_token}>
+              <button data-perm="advisory_boards.edit" onClick={() => copyLink(p)} title="Copy personal join link" style={iconBtnStyle} disabled={!p.join_token}>
                 {copiedId === p.id ? <CheckCircle size={13} style={{ color: 'var(--color-success)' }} /> : <Copy size={13} />}
               </button>
-              <button onClick={() => copyCode(p)} style={iconBtnStyle} disabled={!p.access_code}
+              <button data-perm="advisory_boards.edit" onClick={() => copyCode(p)} style={iconBtnStyle} disabled={!p.access_code}
                       title={p.access_code ? `Copy join code (${p.access_code})` : 'No join code yet — it is created when the invite email is sent'}>
                 {copiedCodeId === p.id ? <CheckCircle size={13} style={{ color: 'var(--color-success)' }} /> : <KeyRound size={13} />}
               </button>
-              <button onClick={() => setExpandedId(isOpen ? null : p.id)} title="Role & permissions" style={iconBtnStyle}>
+              <button data-perm="advisory_boards.edit" onClick={() => setExpandedId(isOpen ? null : p.id)} title="Role & permissions" style={iconBtnStyle}>
                 {isOpen ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
               </button>
-              <button onClick={() => remove(p)} title="Remove" style={iconBtnStyle}><Trash2 size={13} /></button>
+              <button data-perm="advisory_boards.edit" onClick={() => remove(p)} title="Remove" style={iconBtnStyle}><Trash2 size={13} /></button>
             </div>
 
             {isOpen && (
@@ -1188,16 +1188,16 @@ function DocumentsSection({ meetingId, phase, title }) {
             </div>
           </div>
           <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexShrink: 0, flexWrap: 'wrap', justifyContent: 'flex-end', marginLeft: 'auto' }}>
-            <button onClick={() => toggleEnabled(d)} title={d.is_enabled ? 'Disable' : 'Enable'} style={iconBtnStyle}>
+            <button data-perm="advisory_boards.edit" onClick={() => toggleEnabled(d)} title={d.is_enabled ? 'Disable' : 'Enable'} style={iconBtnStyle}>
               {d.is_enabled ? <Eye size={13} /> : <EyeOff size={13} />}
             </button>
-            <button onClick={() => toggleComments(d)} title={d.allow_comments ? 'Lock comments' : 'Allow comments'} style={iconBtnStyle}>
+            <button data-perm="advisory_boards.edit" onClick={() => toggleComments(d)} title={d.allow_comments ? 'Lock comments' : 'Allow comments'} style={iconBtnStyle}>
               <MessageSquare size={13} style={{ color: d.allow_comments ? 'var(--color-success)' : undefined }} />
             </button>
-            <button onClick={() => toggleClientVisible(d)} title={d.client_visible ? 'Hide from client' : 'Share with client for review'} style={iconBtnStyle}>
+            <button data-perm="advisory_boards.edit" onClick={() => toggleClientVisible(d)} title={d.client_visible ? 'Hide from client' : 'Share with client for review'} style={iconBtnStyle}>
               <UserCheck size={13} style={{ color: d.client_visible ? 'var(--color-primary)' : undefined }} />
             </button>
-            <button onClick={() => toggleKolVisible(d)}
+            <button data-perm="advisory_boards.edit" onClick={() => toggleKolVisible(d)}
               title={d.kol_visible ? 'Shared with KOLs/advisors — click to unshare' : 'Share with KOLs/advisors: shows it in their meeting portal (Materials) and emails them'}
               style={{
                 display: 'inline-flex', alignItems: 'center', gap: 4, padding: '3px 8px', borderRadius: 999,
@@ -1208,13 +1208,13 @@ function DocumentsSection({ meetingId, phase, title }) {
               }}>
               <Users size={12} /> {d.kol_visible ? 'Shared' : 'KOLs'}
             </button>
-            <button onClick={() => copyPublicLink(d)}
+            <button data-perm="advisory_boards.edit" onClick={() => copyPublicLink(d)}
               title={d.public_token ? 'Copy public link (opens without login)' : 'Create & copy public link (opens without login)'}
               style={iconBtnStyle}>
               {copiedDocId === d.id ? <CheckCircle size={13} style={{ color: 'var(--color-success)' }} /> : <Link2 size={13} style={{ color: d.public_token ? 'var(--color-primary)' : undefined }} />}
             </button>
             {d.public_token && (
-              <button onClick={() => revokePublicLink(d)} title="Revoke public link" style={iconBtnStyle}>
+              <button data-perm="advisory_boards.edit" onClick={() => revokePublicLink(d)} title="Revoke public link" style={iconBtnStyle}>
                 <Link2Off size={13} style={{ color: 'var(--color-error)' }} />
               </button>
             )}
@@ -1222,7 +1222,7 @@ function DocumentsSection({ meetingId, phase, title }) {
               <button onClick={() => setPreviewDoc(d)} title="Preview in the browser" style={iconBtnStyle}><Maximize2 size={13} /></button>
             )}
             <button onClick={() => download(d)} title="Download" style={iconBtnStyle}><Download size={13} /></button>
-            <button onClick={() => remove(d)} title="Delete" style={iconBtnStyle}><Trash2 size={13} /></button>
+            <button data-perm="advisory_boards.delete" onClick={() => remove(d)} title="Delete" style={iconBtnStyle}><Trash2 size={13} /></button>
           </div>
         </div>
       ))}
@@ -1269,14 +1269,14 @@ function FilingPicker({ label, hint, options, value, onChange, onAdd, onDelete, 
           <option value="">No {label.toLowerCase()}</option>
           {options.map(o => <option key={o.id} value={o.id}>{o.title}</option>)}
         </select>
-        <button className="btn btn-sm btn-ghost" onClick={() => setAdding(a => !a)}
+        <button data-perm="advisory_boards.edit" className="btn btn-sm btn-ghost" onClick={() => setAdding(a => !a)}
           title={`Create a ${label.toLowerCase()}`} style={{ whiteSpace: 'nowrap' }}>
           <Plus size={12} /> New
         </button>
         {/* Deletes whichever one is selected — there was no way to remove a
             heading at all, so a typo or a test entry stayed in the list. */}
         {selected && (
-          <button className="btn btn-sm btn-ghost" onClick={() => onDelete(selected)}
+          <button data-perm="advisory_boards.edit" className="btn btn-sm btn-ghost" onClick={() => onDelete(selected)}
             title={`Delete "${selected.title}"`} style={{ color: 'var(--color-error)' }}>
             <Trash2 size={12} />
           </button>
@@ -1358,7 +1358,7 @@ function RecordingSection({ meetingId, zoomMeetingId, onSynced }) {
         <h4 style={{ margin: 0, fontSize: '0.95rem' }}>Recording</h4>
         <div style={{ display: 'flex', gap: 6 }}>
           {zoomMeetingId && (
-            <button className="btn btn-sm btn-outline" onClick={sync} disabled={syncing} title="Pull latest recording + transcript from Zoom">
+            <button data-perm="advisory_boards.edit" className="btn btn-sm btn-outline" onClick={sync} disabled={syncing} title="Pull latest recording + transcript from Zoom">
               {syncing ? 'Syncing…' : 'Sync from Zoom'}
             </button>
           )}
@@ -1465,12 +1465,12 @@ function TranscriptSection({ meetingId }) {
           <div style={{ ...emptyStyle, marginBottom: 10 }}>
             No transcript yet. Generate one from the meeting recording, or paste raw text below.
           </div>
-          <button className="btn btn-sm btn-primary" onClick={generate} disabled={generating} style={{ marginBottom: 12 }}>
+          <button data-perm="advisory_boards.edit" className="btn btn-sm btn-primary" onClick={generate} disabled={generating} style={{ marginBottom: 12 }}>
             <FileText size={13} /> {generating ? 'Transcribing… this can take a few minutes' : 'Generate from recording'}
           </button>
           <textarea value={draft} onChange={e => setDraft(e.target.value)} rows={4} placeholder="Paste raw transcript…" style={{ ...inputStyle, fontFamily: 'inherit', resize: 'vertical' }} />
           <div style={{ marginTop: 8 }}>
-            <button className="btn btn-sm btn-primary" onClick={startDraft}>Save Draft</button>
+            <button data-perm="advisory_boards.edit" className="btn btn-sm btn-primary" onClick={startDraft}>Save Draft</button>
           </div>
         </div>
       ) : transcript && (
@@ -1484,7 +1484,7 @@ function TranscriptSection({ meetingId }) {
           )}
           <div style={{ marginTop: 10, display: 'flex', gap: 8 }}>
             {!isFinalized && !editing && (
-              <button className="btn btn-sm btn-ghost" onClick={() => { setDraft(text); setEditing(true); }}>
+              <button data-perm="advisory_boards.edit" className="btn btn-sm btn-ghost" onClick={() => { setDraft(text); setEditing(true); }}>
                 <Edit3 size={12} /> Edit
               </button>
             )}
@@ -1495,7 +1495,7 @@ function TranscriptSection({ meetingId }) {
               </>
             )}
             {!isFinalized && !editing && (
-              <button className="btn btn-sm btn-outline" onClick={finalize}>
+              <button data-perm="advisory_boards.edit" className="btn btn-sm btn-outline" onClick={finalize}>
                 <CheckCircle size={12} /> Finalize & Share
               </button>
             )}
@@ -1535,7 +1535,7 @@ function SurveysSection({ meetingId, phase, title }) {
     <div className="card" style={{ padding: 18 }}>
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 10 }}>
         <h4 style={{ margin: 0, fontSize: '0.95rem' }}>{title}</h4>
-        <button className="btn btn-sm btn-primary" onClick={() => setLinking(true)}>
+        <button data-perm="advisory_boards.edit" className="btn btn-sm btn-primary" onClick={() => setLinking(true)}>
           <Plus size={12} /> Link survey
         </button>
       </div>
@@ -1562,7 +1562,7 @@ function SurveysSection({ meetingId, phase, title }) {
               <ExternalLink size={13} />
             </a>
           )}
-          <button onClick={() => unlink(l.id)} title="Unlink" style={iconBtnStyle}><Trash2 size={13} /></button>
+          <button data-perm="advisory_boards.edit" onClick={() => unlink(l.id)} title="Unlink" style={iconBtnStyle}><Trash2 size={13} /></button>
         </div>
       ))}
       {linking && (
@@ -1610,7 +1610,7 @@ function PollsSection({ meetingId }) {
     <div className="card" style={{ padding: 18 }}>
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 10 }}>
         <h4 style={{ margin: 0, fontSize: '0.95rem' }}>Live Polls</h4>
-        <button className="btn btn-sm btn-primary" onClick={() => setLinking(true)}>
+        <button data-perm="advisory_boards.edit" className="btn btn-sm btn-primary" onClick={() => setLinking(true)}>
           <Plus size={12} /> Link poll
         </button>
       </div>
@@ -1637,7 +1637,7 @@ function PollsSection({ meetingId }) {
               <ExternalLink size={13} />
             </a>
           )}
-          <button onClick={() => unlink(l.id)} title="Unlink" style={iconBtnStyle}><Trash2 size={13} /></button>
+          <button data-perm="advisory_boards.edit" onClick={() => unlink(l.id)} title="Unlink" style={iconBtnStyle}><Trash2 size={13} /></button>
         </div>
       ))}
       {linking && (
@@ -1824,7 +1824,7 @@ function MinutesSection({ meetingId }) {
             <input type="checkbox" checked={seedFromTranscript} onChange={e => setSeedFromTranscript(e.target.checked)} />
             Pre-fill from current transcript text
           </label>
-          <button className="btn btn-sm btn-primary" onClick={create} disabled={busy}>
+          <button data-perm="advisory_boards.edit" className="btn btn-sm btn-primary" onClick={create} disabled={busy}>
             <Plus size={12} /> Create draft
           </button>
         </div>
@@ -1839,7 +1839,7 @@ function MinutesSection({ meetingId }) {
           )}
           <div style={{ marginTop: 10, display: 'flex', gap: 8, flexWrap: 'wrap' }}>
             {canEdit && !editing && (
-              <button className="btn btn-sm btn-ghost" onClick={() => { setDraft(text); setEditing(true); }}>
+              <button data-perm="advisory_boards.edit" className="btn btn-sm btn-ghost" onClick={() => { setDraft(text); setEditing(true); }}>
                 <Edit3 size={12} /> Edit
               </button>
             )}
@@ -1850,12 +1850,12 @@ function MinutesSection({ meetingId }) {
               </>
             )}
             {status === 'draft' && !editing && (
-              <button className="btn btn-sm btn-outline" onClick={share} disabled={busy}>
+              <button data-perm="advisory_boards.send" className="btn btn-sm btn-outline" onClick={share} disabled={busy}>
                 <Send size={12} /> Share with participants
               </button>
             )}
             {status === 'shared' && !editing && (
-              <button className="btn btn-sm btn-outline" onClick={finalize} disabled={busy}>
+              <button data-perm="advisory_boards.edit" className="btn btn-sm btn-outline" onClick={finalize} disabled={busy}>
                 <CheckCircle size={12} /> Finalize
               </button>
             )}
@@ -1876,7 +1876,7 @@ function MinutesSection({ meetingId }) {
                   </div>
                   <div style={{ fontSize: '0.86rem', whiteSpace: 'pre-wrap' }}>{c.body}</div>
                 </div>
-                <button onClick={() => removeComment(c.id)} style={iconBtnStyle}><Trash2 size={12} /></button>
+                <button data-perm="advisory_boards.edit" onClick={() => removeComment(c.id)} style={iconBtnStyle}><Trash2 size={12} /></button>
               </div>
             ))}
             {status === 'shared' && (
@@ -1940,7 +1940,7 @@ function ManuscriptsSection({ meetingId }) {
     <div className="card" style={{ padding: 18, gridColumn: '1 / -1' }}>
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 12 }}>
         <h4 style={{ margin: 0, fontSize: '0.95rem' }}>Manuscripts</h4>
-        <button className="btn btn-sm btn-primary" onClick={() => setCreating(true)}>
+        <button data-perm="advisory_boards.edit" className="btn btn-sm btn-primary" onClick={() => setCreating(true)}>
           <Plus size={12} /> New manuscript
         </button>
       </div>
@@ -2026,7 +2026,7 @@ function ManuscriptRow({ m, onChange, onDelete }) {
           {m.status.replace(/_/g, ' ')}
         </span>
         <button onClick={() => setExpanded(v => !v)} style={iconBtnStyle}>{expanded ? '−' : '+'}</button>
-        <button onClick={onDelete} style={iconBtnStyle}><Trash2 size={12} /></button>
+        <button data-perm="advisory_boards.delete" onClick={onDelete} style={iconBtnStyle}><Trash2 size={12} /></button>
       </div>
 
       {expanded && (
@@ -2052,7 +2052,7 @@ function ManuscriptRow({ m, onChange, onDelete }) {
               {m.published_at && <span>Published: {new Date(m.published_at).toLocaleDateString()}</span>}
               {m.published_url && <a href={m.published_url} target="_blank" rel="noopener noreferrer">Open paper <ExternalLink size={10} /></a>}
               {m.doi && <span>DOI: {m.doi}</span>}
-              <button onClick={() => setEditing(true)} className="btn btn-sm btn-ghost"><Edit3 size={11} /> Edit</button>
+              <button data-perm="advisory_boards.edit" onClick={() => setEditing(true)} className="btn btn-sm btn-ghost"><Edit3 size={11} /> Edit</button>
             </div>
           )}
 
@@ -2063,7 +2063,7 @@ function ManuscriptRow({ m, onChange, onDelete }) {
               {MANUSCRIPT_STATUSES.map(s => <option key={s} value={s}>{s.replace(/_/g, ' ')}</option>)}
             </select>
             <input value={statusNote} onChange={e => setStatusNote(e.target.value)} placeholder="Note (optional)" style={{ ...inputStyle, flex: 1, minWidth: 140 }} />
-            <button onClick={transition} className="btn btn-sm btn-primary" disabled={busy || newStatus === m.status}>Apply</button>
+            <button data-perm="advisory_boards.edit" onClick={transition} className="btn btn-sm btn-primary" disabled={busy || newStatus === m.status}>Apply</button>
           </div>
 
           {/* Comments */}
@@ -2111,7 +2111,7 @@ function SectionCard({ title, onAdd, children }) {
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 10 }}>
         <h4 style={{ margin: 0, fontSize: '0.95rem' }}>{title}</h4>
         {onAdd && (
-          <button onClick={onAdd} style={iconBtnStyle} title="Add"><Plus size={14} /></button>
+          <button data-perm="advisory_boards.edit" onClick={onAdd} style={iconBtnStyle} title="Add"><Plus size={14} /></button>
         )}
       </div>
       {children}
@@ -2264,7 +2264,7 @@ function RecordingRow({ meetingId, rec, onDeleted }) {
         )}
 
         <div style={{ flex: 1 }} />
-        <button className="btn btn-sm btn-ghost" onClick={remove} disabled={busyDel}
+        <button data-perm="advisory_boards.delete" className="btn btn-sm btn-ghost" onClick={remove} disabled={busyDel}
           title="Delete this recording and its file from the server"
           style={{ color: 'var(--color-danger, var(--color-error))' }}>
           <Trash2 size={13} />

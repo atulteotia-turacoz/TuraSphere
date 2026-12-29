@@ -17,6 +17,7 @@ import {
   getAssessmentParameters, updateAssessmentParameters,
   createCustomParameter, updateCustomParameter, deleteCustomParameter,
 } from '../services/api';
+import { usePermissions } from '../services/permissions';
 
 // Eleven settings panes, grouped. Flat, they were an eleven-item strip that
 // wrapped onto two rows and gave no sense of what belonged with what.
@@ -25,28 +26,28 @@ const TAB_GROUPS = [
     label: 'Account',
     tabs: [
       { key: 'profile', label: 'Profile', icon: User },
-      { key: 'subscription', label: 'Subscription', icon: Package },
-      { key: 'billing', label: 'Billing', icon: CreditCard },
-      { key: 'invoices', label: 'Invoices', icon: FileText },
+      { key: 'subscription', perm: 'billing', label: 'Subscription', icon: Package },
+      { key: 'billing', perm: 'billing', label: 'Billing', icon: CreditCard },
+      { key: 'invoices', perm: 'billing', label: 'Invoices', icon: FileText },
     ],
   },
   {
     label: 'Configuration',
     tabs: [
-      { key: 'parameters', label: 'Assessment Parameters', icon: Settings },
-      { key: 'categories', label: 'Categories', icon: Tag },
-      { key: 'kol-tiers', label: 'KOL Tiers', icon: Layers },
+      { key: 'parameters', perm: 'settings', label: 'Assessment Parameters', icon: Settings },
+      { key: 'categories', perm: 'settings', label: 'Categories', icon: Tag },
+      { key: 'kol-tiers', perm: 'settings', label: 'KOL Tiers', icon: Layers },
     ],
   },
   {
     label: 'Integrations',
     tabs: [
-      { key: 'email-smtp', label: 'Email (SMTP)', icon: Send },
-      { key: 'meeting-platforms', label: 'Meeting Platforms', icon: Video },
-      { key: 'twitter', label: 'X (Twitter)', icon: Twitter },
-      { key: 'google-search', label: 'Google Search', icon: Globe },
-      { key: 'google-scholar', label: 'Google Scholar', icon: BookOpen },
-      { key: 'email-logs', label: 'Email Logs', icon: Mail },
+      { key: 'email-smtp', perm: 'settings', label: 'Email (SMTP)', icon: Send },
+      { key: 'meeting-platforms', perm: 'settings', label: 'Meeting Platforms', icon: Video },
+      { key: 'twitter', perm: 'settings', label: 'X (Twitter)', icon: Twitter },
+      { key: 'google-search', perm: 'settings', label: 'Google Search', icon: Globe },
+      { key: 'google-scholar', perm: 'settings', label: 'Google Scholar', icon: BookOpen },
+      { key: 'email-logs', perm: 'settings', label: 'Email Logs', icon: Mail },
     ],
   },
 ];
@@ -62,7 +63,14 @@ const tabFromHash = () => {
 };
 
 export default function AccountPage() {
-  const [tab, setTabState] = useState(tabFromHash);
+  const { can, isMember } = usePermissions();
+  const groups = TAB_GROUPS
+    .map((g) => ({ ...g, tabs: g.tabs.filter((t) => !t.perm || can(`${t.perm}.view`)) }))
+    .filter((g) => g.tabs.length);
+  const [tabState, setTabState] = useState(tabFromHash);
+  const openTab = groups.flatMap((g) => g.tabs).find((t) => t.key === tabState);
+  const tab = openTab ? openTab.key : 'profile';
+  const readOnly = !!openTab?.perm && !['invoices', 'email-logs'].includes(tab) && !can(`${openTab.perm}.edit`);
   const setTab = (next) => {
     setTabState(next);
     // Replace only the top-level segment; let child components keep their subkey
@@ -114,10 +122,14 @@ export default function AccountPage() {
   const [selectedPlan, setSelectedPlan] = useState(null);
   const [billingCycle, setBillingCycle] = useState('monthly');
 
+  const canBilling = can('billing.view');
   const fetchAll = useCallback(async () => {
     try {
       const [profRes, billRes, subRes, invRes, planRes, paramRes] = await Promise.all([
-        getProfile(), getBilling(), getSubscription(), getInvoices(), getPlans(), getAssessmentParameters(),
+        getProfile(),
+        ...(canBilling ? [getBilling(), getSubscription(), getInvoices()]
+          : [{ data: {} }, { data: {} }, { data: [] }]),
+        getPlans(), getAssessmentParameters(),
       ]);
       setProfile(profRes.data);
       setProfileForm({ full_name: profRes.data.full_name || '', organization: profRes.data.organization || '' });
@@ -138,7 +150,7 @@ export default function AccountPage() {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [canBilling]);
 
   useEffect(() => { fetchAll(); }, [fetchAll]);
 
@@ -292,7 +304,7 @@ export default function AccountPage() {
 
       <div className="settings-layout">
         <nav className="settings-nav" aria-label="Account settings">
-          {TAB_GROUPS.map((group) => (
+          {groups.map((group) => (
             <React.Fragment key={group.label}>
               <div className="settings-group-label">{group.label}</div>
               {group.tabs.map((t) => {
@@ -313,7 +325,8 @@ export default function AccountPage() {
           ))}
         </nav>
 
-        <div className="account-content">
+        <fieldset className="account-content" disabled={readOnly} style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}>
+        {readOnly && <div className="alert alert-info">You can view these settings but not change them.</div>}
         {/* ── Profile Tab ── */}
         {tab === 'profile' && profile && (
           <div className="account-card">
@@ -334,7 +347,7 @@ export default function AccountPage() {
                 </div>
                 <div className="form-group">
                   <label>Organization</label>
-                  <input className="form-control" value={profileForm.organization}
+                  <input className="form-control" value={profileForm.organization} disabled={isMember}
                     onChange={(e) => setProfileForm({ ...profileForm, organization: e.target.value })} />
                 </div>
                 <div className="form-group" style={{ display: 'flex', gap: 12 }}>
@@ -840,7 +853,7 @@ export default function AccountPage() {
           if (level === 'success') setSuccess(msg);
           else setError(msg);
         }} />}
-        </div>
+        </fieldset>
       </div>
 
       {/* ── Subscribe / Change Plan Modal ── */}

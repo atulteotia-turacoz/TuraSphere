@@ -89,8 +89,8 @@ export default function LivePollsPage() {
         </div>
         <div style={{ display: 'flex', gap: 10, alignItems: 'flex-start', flexWrap: 'wrap' }}>
           <AddinInstallButton />
-          <button className="btn btn-outline" onClick={() => setShowAdd(true)} title="Run one of your Polling polls live"><ListPlus size={16} /> Add existing poll</button>
-          <button className="btn btn-primary" onClick={() => navigate('/polling?live=1')}><Plus size={16} /> Create poll</button>
+          <button data-perm="polling.edit" className="btn btn-outline" onClick={() => setShowAdd(true)} title="Run one of your Polling polls live"><ListPlus size={16} /> Add existing poll</button>
+          <button data-perm="polling.create" className="btn btn-primary" onClick={() => navigate('/polling?live=1')}><Plus size={16} /> Create poll</button>
         </div>
       </div>
 
@@ -172,9 +172,9 @@ export default function LivePollsPage() {
                 <Users size={15} style={{ color: 'var(--color-text-light)' }} /> {p.vote_count || 0}
               </div>
               <div style={{ display: 'flex', gap: 6, justifyContent: 'flex-end' }} onClick={e => e.stopPropagation()}>
-                <button className="btn btn-sm btn-ghost" onClick={() => setLive(p, false)} title="Remove from Live Polls (stays in Polling)" aria-label="Remove from Live Polls"><X size={14} /></button>
-                <button className="btn btn-sm btn-outline" onClick={() => navigate(`/live-polls/${p.id}`)}>Open</button>
-                <button className="btn btn-sm btn-primary" disabled={!p.present_token || !(p.questions || []).length}
+                <button data-perm="polling.edit" className="btn btn-sm btn-ghost" onClick={() => setLive(p, false)} title="Remove from Live Polls (stays in Polling)" aria-label="Remove from Live Polls"><X size={14} /></button>
+                <button data-perm="polling.edit" className="btn btn-sm btn-outline" onClick={() => navigate(`/live-polls/${p.id}`)}>Open</button>
+                <button data-perm="polling.edit" className="btn btn-sm btn-primary" disabled={!p.present_token || !(p.questions || []).length}
                   onClick={() => window.open(presentUrl(p), '_blank')} title="Open the full-screen presenter view">
                   <Play size={13} /> Present
                 </button>

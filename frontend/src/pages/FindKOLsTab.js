@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { useSearchParams, useNavigate } from 'react-router-dom';
 import {
-  Search, Plus, Users, Stethoscope, Building2, Mail, Trash2, Pencil,
+  Search, Plus, Users, FolderInput, Stethoscope, Building2, Mail, Trash2, Pencil,
   X, SlidersHorizontal, Loader, AlertCircle, XCircle, ClipboardCheck, Filter,
   Phone, MapPin, Award, Briefcase, BadgeCheck, Globe2, FileSearch, FileText, Hourglass, Download,
   ChevronRight, FlaskConical, List, BarChart3,
@@ -12,11 +12,12 @@ import { COUNTRIES } from '../utils/countries';
 import { TITLES, kolName } from '../utils/kolName';
 import {
   listKOLs, getKOLFacets, createKOL, updateKOL, deleteKOL, getMe, listPendingKOLs,
-  enrichKOLsBulk, deleteKOLsBulk, getExperienceMissing, fetchExperience, updateKOLsFromCTRIBulk,
+  enrichKOLsBulk, deleteKOLsBulk, moveKOLsToDatabase, getExperienceMissing, fetchExperience, updateKOLsFromCTRIBulk,
 } from '../services/api';
 import { ScrapeModal, PendingPanel, CTRICaptcha } from './KOLScrapePanel';
 import KOLExportModal from './KOLExportModal';
 import KOLInsights from './KOLInsights';
+import { usePermissions } from '../services/permissions';
 
 // Must match INFLUENCE_LEVELS in backend/app/models/kol_directory.py.
 const INFLUENCE_LEVELS = ['Global', 'National', 'Regional', 'Local', 'Emerging'];
@@ -530,7 +531,7 @@ export default function FindKOLsTab() {
 
   const handleDelete = async (kol) => {
     const name = kolName(kol, 'this KOL');
-    if (!window.confirm(`Remove ${name} from the KOL database?`)) return;
+    if (!window.confirm(`Remove ${name} from Find New KOLs?`)) return;
     try {
       await deleteKOL(kol.id);
       setCheckedIds(prev => { const next = new Set(prev); next.delete(kol.id); return next; });
@@ -555,7 +556,7 @@ export default function FindKOLsTab() {
   const handleBulkDelete = async () => {
     const n = checkedIds.size;
     if (!n) return;
-    if (!window.confirm(`Remove ${n} KOL${n === 1 ? '' : 's'} from the KOL database? This cannot be undone.`)) return;
+    if (!window.confirm(`Remove ${n} KOL${n === 1 ? '' : 's'} from Find New KOLs? This cannot be undone.`)) return;
     setDeletingBulk(true);
     try {
       const res = await deleteKOLsBulk([...checkedIds]);
@@ -573,6 +574,30 @@ export default function FindKOLsTab() {
       setError(err.response?.data?.detail || 'Failed to delete the selected KOLs.');
     } finally {
       setDeletingBulk(false);
+    }
+  };
+
+  // To the KOL Database: they leave this list. Boards and doctor logins use that one.
+  const { can } = usePermissions();
+  const canMove = can('find_kols.edit') && can('kol_database.create');
+  const [moving, setMoving] = useState(false);
+  const moveToDatabase = async (ids) => {
+    if (!window.confirm(`Move ${ids.length === 1 ? 'this KOL' : `${ids.length} KOLs`} to the KOL Database? They will no longer show in Find New KOLs.`)) return;
+    setMoving(true); setError('');
+    try {
+      const { created, merged, moved, unnamed } = (await moveKOLsToDatabase(ids)).data;
+      setCheckedIds(prev => new Set([...prev].filter(i => !ids.includes(i))));
+      setNotice({
+        text: `${moved} moved to the KOL Database: ${created} new, ${merged} already there (only blank details were filled in).`
+          + (unnamed ? ` ${unnamed} without a name could not be moved.` : ''),
+        level: 'success',
+      });
+      if (page > 1 && kols.every(k => ids.includes(k.id))) setPage(p => p - 1);
+      await Promise.all([fetchKOLs(), fetchFacets()]);
+    } catch (err) {
+      setError(err.response?.data?.detail || 'Could not move the KOLs.');
+    } finally {
+      setMoving(false);
     }
   };
 
@@ -679,11 +704,11 @@ export default function FindKOLsTab() {
             </span>
           )}
         </button>
-        <button className="btn btn-sm btn-outline" style={{ marginLeft: 'auto' }} onClick={() => setShowExport(true)}
+        <button data-perm="find_kols.export" className="btn btn-sm btn-outline" style={{ marginLeft: 'auto' }} onClick={() => setShowExport(true)}
           title="Download KOLs as CSV or Excel, with the columns you choose">
           <Download size={14} /> Export
         </button>
-        <button className="btn btn-sm btn-outline" style={{ borderColor: '#1DA1F2', color: '#1DA1F2' }}
+        <button data-perm="find_kols.create" className="btn btn-sm btn-outline" style={{ borderColor: '#1DA1F2', color: '#1DA1F2' }}
           onClick={() => setShowScrape(true)}>
           <Search size={14} /> Scrape data
         </button>
@@ -768,7 +793,7 @@ export default function FindKOLsTab() {
           </select>
         )}
         {missingDetails.length > 0 && (
-          <button className="btn btn-outline" onClick={handleFetchAllDetails} disabled={bulkBusy}
+          <button data-perm="find_kols.edit" className="btn btn-outline" onClick={handleFetchAllDetails} disabled={bulkBusy}
             title="Fetch publications, clinical trials and guideline authorship for the KOLs on this page">
             {bulkBusy ? <Loader size={16} className="spinning" /> : <FileSearch size={16} />}
             {' '}Fetch details ({missingDetails.length})
@@ -776,7 +801,7 @@ export default function FindKOLsTab() {
         )}
         {(expTotal > 0 || expRunning) && (
           <div style={{ position: 'relative' }}>
-            <button className="btn btn-outline" onClick={() => setExpPanel(v => !v)} disabled={expRunning}
+            <button data-perm="find_kols.edit" className="btn btn-outline" onClick={() => setExpPanel(v => !v)} disabled={expRunning}
               title="Fill in total experience for KOLs saved without it">
               {expRunning ? <Loader size={16} className="spinning" /> : <Hourglass size={16} />}
               {' '}{expRunning ? 'Fetching experience…' : `Fetch experience (${expTotal})`}
@@ -808,11 +833,11 @@ export default function FindKOLsTab() {
             )}
           </div>
         )}
-        <button className="btn btn-outline" onClick={() => setShowCtri(true)}
+        <button data-perm="find_kols.edit" className="btn btn-outline" onClick={() => setShowCtri(true)}
           title="Add CTRI trials (and missing contact details) to KOLs already in the directory">
           <ClipboardList size={16} /> Update from CTRI
         </button>
-        <button className="btn btn-primary" onClick={() => { setEditing(null); setShowForm(true); }}>
+        <button data-perm="find_kols.create" className="btn btn-primary" onClick={() => { setEditing(null); setShowForm(true); }}>
           <Plus size={16} /> Add KOL
         </button>
       </div>
@@ -859,7 +884,7 @@ export default function FindKOLsTab() {
               <p style={{ color: 'var(--color-text-secondary)', marginBottom: 20 }}>
                 Add your first KOL, or promote an existing HCP from their profile page.
               </p>
-              <button className="btn btn-primary" onClick={() => { setEditing(null); setShowForm(true); }}>
+              <button data-perm="find_kols.create" className="btn btn-primary" onClick={() => { setEditing(null); setShowForm(true); }}>
                 <Plus size={16} /> Add KOL
               </button>
             </>
@@ -892,8 +917,13 @@ export default function FindKOLsTab() {
                 <button className="btn btn-sm btn-ghost" onClick={() => setCheckedIds(new Set())}>
                   Clear
                 </button>
-                <button className="btn btn-sm" onClick={handleBulkDelete} disabled={deletingBulk}
-                  style={{ marginLeft: 'auto', background: 'var(--color-error)', color: 'var(--color-text-inverse)', border: 'none' }}>
+                {canMove && (
+                  <button className="btn btn-sm btn-primary" style={{ marginLeft: 'auto' }} disabled={moving} onClick={() => moveToDatabase([...checkedIds])}>
+                    {moving ? <Loader size={14} className="spinning" /> : <FolderInput size={14} />} Move to KOL Database ({checkedIds.size})
+                  </button>
+                )}
+                <button data-perm="find_kols.delete" className="btn btn-sm" onClick={handleBulkDelete} disabled={deletingBulk}
+                  style={{ marginLeft: canMove ? 0 : 'auto', background: 'var(--color-error)', color: 'var(--color-text-inverse)', border: 'none' }}>
                   {deletingBulk ? <Loader size={14} className="spinning" /> : <Trash2 size={14} />}
                   {' '}Delete selected ({checkedIds.size})
                 </button>
@@ -931,7 +961,7 @@ export default function FindKOLsTab() {
                       onMouseLeave={e => { if (!isChecked) e.currentTarget.style.background = 'transparent'; }}>
                       <input type="checkbox" checked={isChecked} onChange={() => toggleChecked(kol.id)}
                         onClick={e => e.stopPropagation()}
-                        aria-label={`Select ${name}`} title="Select for bulk delete"
+                        aria-label={`Select ${name}`} title="Select"
                         style={{ width: 15, height: 15, flexShrink: 0, cursor: 'pointer' }} />
                       <div style={{
                         width: 38, height: 38, borderRadius: '50%', flexShrink: 0,
@@ -989,11 +1019,17 @@ export default function FindKOLsTab() {
 
                       <div style={{ display: 'flex', gap: 4, flexShrink: 0, alignItems: 'center' }}
                         onClick={e => e.stopPropagation()}>
-                        <button className="btn btn-sm btn-ghost" title="Edit"
+                        {canMove && (
+                          <button className="btn btn-sm btn-ghost" title="Move to KOL Database" aria-label={`Move ${name} to KOL Database`}
+                            disabled={moving} onClick={() => moveToDatabase([kol.id])}>
+                            <FolderInput size={14} />
+                          </button>
+                        )}
+                        <button data-perm="find_kols.edit" className="btn btn-sm btn-ghost" title="Edit"
                           onClick={() => { setEditing(kol); setShowForm(true); }}>
                           <Pencil size={13} />
                         </button>
-                        <button className="btn btn-sm btn-ghost" title="Remove"
+                        <button data-perm="find_kols.delete" className="btn btn-sm btn-ghost" title="Remove"
                           onClick={() => handleDelete(kol)}
                           style={{ color: 'var(--color-text-light)' }}
                           onMouseEnter={e => e.currentTarget.style.color = 'var(--color-error)'}

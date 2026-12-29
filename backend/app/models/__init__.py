@@ -1,4 +1,5 @@
 from app.models.user import User, UserRole
+from app.models.org import OrgRole, OrgUserRole, OrgDataAccess
 from app.models.hcp import HCPProfile, HCPType, HCPStatus
 from app.models.assessment import Assessment
 from app.models.audit_log import AuditLog
@@ -16,6 +17,9 @@ from app.models.ctri import CTRITrial, CTRIInvestigator, CTRIHarvest
 from app.models.advisory_board import AdvisoryBoard, BoardStatus, BoardPhase, BoardFormat
 from app.models.advisory_service import AdvisoryService, FeeUnit
 from app.models.board_kol import BoardKol
+from app.models.dr_account import DrAccount
+from app.models.conference import Conference
+from app.models.dr_project import DrProject
 from app.models.board_section import BoardSection
 from app.models.meeting import BoardMeeting, MeetingAgendaItem, MeetingStatus, MeetingFormat
 from app.models.meeting_participant import MeetingParticipant, ParticipantRole, InviteStatus
@@ -74,7 +78,7 @@ __all__ = [
     "KOLPendingEntry",
     # MABM
     "AdvisoryBoard", "BoardStatus", "BoardPhase", "BoardFormat",
-    "AdvisoryService", "FeeUnit", "BoardKol",
+    "AdvisoryService", "FeeUnit", "BoardKol", "DrAccount", "DrProject",
     "BoardMeeting", "MeetingAgendaItem", "MeetingStatus", "MeetingFormat",
     "BoardSection",
     "MeetingParticipant", "ParticipantRole", "InviteStatus",

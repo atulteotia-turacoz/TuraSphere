@@ -81,11 +81,8 @@ def _is_platform_admin(user: User) -> bool:
 def _normalize_kol_ids(values) -> list:
     """Tag every board KOL reference with the directory it came from.
 
-    A board's panel is drawn from two places — the advisory-board module's own
-    list (`board_kols`) and the KOL module's profiles (`hcp_profiles`) — so a
-    bare id is ambiguous once both are in play.
-
-    Stored form is "own:5" / "hcp:31". A BARE id (int, or a digit string) is
+    Doctors come from the KOL Database ("dr:12"). Older boards may still hold an
+    HCP profile ("hcp:31") or an entry of the old board list ("own:5"). A BARE id (int, or a digit string) is
     read as "hcp:<id>": that is what the column held before this existed, and
     rewriting history on read would silently unassign those experts.
     """
@@ -99,7 +96,7 @@ def _normalize_kol_ids(values) -> list:
             continue
         if text.isdigit():
             out.append(f"hcp:{text}")
-        elif text.split(":", 1)[0] in ("own", "hcp") and text.split(":", 1)[-1].isdigit():
+        elif text.split(":", 1)[0] in ("dr", "own", "hcp") and text.split(":", 1)[-1].isdigit():
             out.append(text)
         # Anything else is a stale browser-local id from the localStorage era
         # ("kol_m1x2abc3"); dropped rather than stored, since it resolves to

@@ -3,6 +3,7 @@ from datetime import datetime
 from sqlalchemy import Column, Integer, String, Text, DateTime, Enum, ForeignKey, Boolean
 from sqlalchemy.orm import relationship
 from app.core.database import Base
+from app.models.org import MemberOwned
 
 
 class PollStatus(str, enum.Enum):
@@ -11,7 +12,7 @@ class PollStatus(str, enum.Enum):
     closed = "closed"
 
 
-class Poll(Base):
+class Poll(MemberOwned, Base):
     __tablename__ = "polls"
 
     id = Column(Integer, primary_key=True, index=True, autoincrement=True)

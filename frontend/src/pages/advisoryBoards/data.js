@@ -1,8 +1,8 @@
-// Advisory Boards — service catalog, storage helpers, and shared constants.
+// Advisory Boards — service catalog and shared constants.
 //
 // Boards persist to the backend (Phase 1 MABM API). The service catalog now
 // lives on the backend too (super admins manage it from the admin panel) and
-// is fetched lazily into an in-memory cache. KOLs are still localStorage.
+// is fetched lazily into an in-memory cache. KOLs come from the KOL Database.
 
 import { useEffect, useState } from 'react';
 import {
@@ -123,33 +123,6 @@ export const groupServicesByPhase = () => {
   return grouped;
 };
 
-// ─── Storage layer ──────────────────────────────────────────────────────
-// Keys are namespaced. JSON-serialised arrays/objects so it's trivial to
-// move to a real API later.
-
-const KEYS = {
-  // boards key kept for migration awareness only — boards now live on the backend
-  kols:    'advisoryBoards.kols.v1',
-  pricing: 'advisoryBoards.pricing.v1',
-};
-
-const safeRead = (key, fallback) => {
-  try {
-    const raw = localStorage.getItem(key);
-    if (!raw) return fallback;
-    return JSON.parse(raw);
-  } catch {
-    return fallback;
-  }
-};
-
-const safeWrite = (key, value) => {
-  try { localStorage.setItem(key, JSON.stringify(value)); } catch { /* quota / disabled */ }
-};
-
-const newId = (prefix) =>
-  `${prefix}_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
-
 // Coerce a value that may be a string (legacy single-select) or an array
 // (current multi-select) into a clean string array.
 export const toList = (v) => {
@@ -211,46 +184,6 @@ export const updateBoard = async (id, patch) => {
 
 export const deleteBoard = async (id) => {
   await apiDeleteBoard(id);
-};
-
-// ── KOLs ──
-export const listKols = () => safeRead(KEYS.kols, []);
-
-export const saveKols = (kols) => safeWrite(KEYS.kols, kols);
-
-export const createKol = (input) => {
-  const kols = listKols();
-  const kol = {
-    id: newId('kol'),
-    name: input.name?.trim() || 'Unnamed KOL',
-    specialty: input.specialty?.trim() || '',
-    affiliation: input.affiliation?.trim() || '',
-    country: input.country?.trim() || '',
-    email: input.email?.trim() || '',
-    phone: input.phone?.trim() || '',
-    tier: input.tier || 'tier_2',          // tier_1 (KOL+), tier_2, tier_3
-    notes: input.notes || '',
-    createdAt: new Date().toISOString(),
-  };
-  kols.unshift(kol);
-  saveKols(kols);
-  return kol;
-};
-
-export const updateKol = (id, patch) => {
-  const kols = listKols();
-  const idx = kols.findIndex(k => k.id === id);
-  if (idx === -1) return null;
-  kols[idx] = { ...kols[idx], ...patch };
-  saveKols(kols);
-  return kols[idx];
-};
-
-export const deleteKol = (id) => {
-  const kols = listKols().filter(k => k.id !== id);
-  saveKols(kols);
-  // Note: dangling kolIds in backend boards are tolerated by the UI (the KOL
-  // simply won't render). A board-side cleanup pass can be added later.
 };
 
 // ── Pricing ──

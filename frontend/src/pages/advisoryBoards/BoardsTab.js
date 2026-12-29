@@ -240,7 +240,7 @@ export default function BoardsTab({ initialBoardId, onSelectionChange, initialSe
         </div>
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
           {/* "Create Meeting" button hidden for now (create meetings from within a board / the Meetings tab). */}
-          <button className="btn btn-primary" onClick={() => setShowCreate(true)}><Plus size={16} /> New Advisory Board</button>
+          <button data-perm="advisory_boards.create" className="btn btn-primary" onClick={() => setShowCreate(true)}><Plus size={16} /> New Advisory Board</button>
         </div>
       </div>
 
@@ -338,7 +338,7 @@ export default function BoardsTab({ initialBoardId, onSelectionChange, initialSe
           </div>
           <h3 style={{ marginBottom: 4 }}>No advisory boards yet</h3>
           <p style={{ color: 'var(--color-text-secondary)', marginBottom: 18 }}>Create your first advisory board to start planning the engagement.</p>
-          <button className="btn btn-primary" onClick={() => setShowCreate(true)}><Plus size={16} /> New Advisory Board</button>
+          <button data-perm="advisory_boards.create" className="btn btn-primary" onClick={() => setShowCreate(true)}><Plus size={16} /> New Advisory Board</button>
         </div>
       ) : sorted.length === 0 ? (
         <div className="card" style={{ padding: 30, textAlign: 'center', color: 'var(--color-text-secondary)' }}>
@@ -758,20 +758,21 @@ function RowActionsMenu({ board, busy, isCancelled, onCancel, onActivate, onDele
             <MenuItem icon={<FileText size={15} />} onClick={run(() => onTranscript?.(board.primaryMeeting))}>View transcript</MenuItem>
           )}
           {isCancelled ? (
-            <MenuItem icon={<PlayCircle size={15} />} onClick={run(onActivate)}>Activate</MenuItem>
+            <MenuItem data-perm="advisory_boards.edit" icon={<PlayCircle size={15} />} onClick={run(onActivate)}>Activate</MenuItem>
           ) : (
-            <MenuItem icon={<Ban size={15} />} onClick={run(onCancel)}>Deactivate (cancel)</MenuItem>
+            <MenuItem data-perm="advisory_boards.edit" icon={<Ban size={15} />} onClick={run(onCancel)}>Deactivate (cancel)</MenuItem>
           )}
-          <MenuItem icon={<Trash2 size={15} />} danger onClick={run(onDelete)}>Delete board</MenuItem>
+          <MenuItem data-perm="advisory_boards.delete" icon={<Trash2 size={15} />} danger onClick={run(onDelete)}>Delete board</MenuItem>
         </div>
       )}
     </div>
   );
 }
 
-function MenuItem({ icon, children, onClick, danger }) {
+function MenuItem({ icon, children, onClick, danger, ...rest }) {
   return (
     <button
+      {...rest}
       type="button"
       onClick={(e) => { e.stopPropagation(); onClick(); }}
       style={{

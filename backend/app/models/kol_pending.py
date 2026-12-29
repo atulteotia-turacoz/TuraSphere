@@ -5,9 +5,10 @@ from sqlalchemy import Column, Integer, String, Text, DateTime, ForeignKey, Uniq
 from sqlalchemy.orm import relationship
 
 from app.core.database import Base
+from app.models.org import MemberOwned
 
 
-class KOLPendingEntry(Base):
+class KOLPendingEntry(MemberOwned, Base):
     """A scraped KOL candidate awaiting approval.
 
     This is the "pending verification" holding area. When a user scrapes X and

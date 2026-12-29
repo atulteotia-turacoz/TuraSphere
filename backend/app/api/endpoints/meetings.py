@@ -21,12 +21,13 @@ from pydantic import BaseModel
 
 from app.core.database import get_db
 from app.core.security import get_current_user
+from app.core.workspace import actor, all_members, can
 from app.models.user import User
 from app.models.advisory_board import AdvisoryBoard
 from app.models.meeting import BoardMeeting, MeetingAgendaItem, MeetingStatus, MeetingFormat
 from app.models.meeting_participant import MeetingParticipant, ParticipantRole, InviteStatus
 from app.models.hcp import HCPProfile
-from app.models.board_kol import BoardKol
+from app.models.dr_communication import DrContact
 from app.models.meeting_provider import MeetingProviderConfig
 from app.services.mabm_access import user_has_mabm_capability, get_user_mabm_capabilities
 from app.services import meeting_chat
@@ -103,11 +104,11 @@ class AgendaItemSchema(BaseModel):
 
 
 class ParticipantInvite(BaseModel):
-    # Exactly one of user_id / hcp_id / board_kol_id. `hcp_id` invites a KOL
-    # straight from the HCP directory — the advisory-board default.
+    # Exactly one of user_id / hcp_id / dr_contact_id. `dr_contact_id` is a doctor
+    # from the KOL Database, what boards use; hcp_id is for older boards.
     user_id: Optional[int] = None
     hcp_id: Optional[int] = None
-    board_kol_id: Optional[int] = None
+    dr_contact_id: Optional[int] = None
     role: str = "participant"   # host | moderator | panel_member | participant | observer
     can_speak: Optional[bool] = None
     # Granular per-meeting permissions. If omitted, defaults are derived from the role.
@@ -351,16 +352,21 @@ def _participant_to_dict(p: MeetingParticipant) -> dict:
     # participant has them, so they are null for teammates and ad-hoc contacts.
     hcp = p.hcp if p.hcp_id else None
     bk = p.board_kol if p.board_kol_id else None
+    doc = p.dr_contact if p.dr_contact_id else None
+    # Join links sign in as that participant, so a team member who may only look
+    # at the meeting does not get them.
+    links = can(p, "advisory_boards.edit")
     return {
         "id": p.id,
         "meeting_id": p.meeting_id,
         "user_id": p.user_id,
         "hcp_id": p.hcp_id,
         "board_kol_id": p.board_kol_id,
+        "dr_contact_id": p.dr_contact_id,
         "user_name": display_name,
         "user_email": display_email,
         "organization": display_org,
-        "specialty": (hcp.specialty if hcp else None) or (bk.specialty if bk else None),
+        "specialty": (hcp.specialty if hcp else None) or (bk.specialty if bk else None) or (doc.speciality if doc else None),
         "designation": hcp.designation if hcp else None,
         "affiliations": hcp.affiliations if hcp else None,
         "years_of_experience": hcp.years_of_experience if hcp else None,
@@ -372,11 +378,11 @@ def _participant_to_dict(p: MeetingParticipant) -> dict:
         "permissions": meeting_access.parse_permissions(p.permissions),
         # Per-participant "separate login" token + relative join path. The frontend
         # builds the full URL as `${origin}/meeting/join/${join_token}`.
-        "join_token": p.access_token,
-        "join_path": f"/meeting/join/{p.access_token}" if p.access_token else None,
+        "join_token": p.access_token if links else None,
+        "join_path": f"/meeting/join/{p.access_token}" if p.access_token and links else None,
         # The code the join page asks for, so the organizer can pass it on by
         # hand when the invite email didn't arrive. Organizer-side list only.
-        "access_code": p.access_code,
+        "access_code": p.access_code if links else None,
         "invited_at": p.invited_at.isoformat() if p.invited_at else None,
         "joined_at": p.joined_at.isoformat() if p.joined_at else None,
         "left_at": p.left_at.isoformat() if p.left_at else None,
@@ -427,6 +433,8 @@ def _participant_identity(mp: MeetingParticipant):
     """
     if mp.hcp_id and mp.hcp:
         return mp.hcp.full_name, mp.hcp.email, mp.hcp.institution
+    if mp.dr_contact_id and mp.dr_contact:
+        return mp.dr_contact.name, mp.dr_contact.email, mp.dr_contact.institution
     if mp.board_kol_id and mp.board_kol:
         return mp.board_kol.name, mp.board_kol.email, mp.board_kol.affiliation
     if mp.user_id and mp.user:
@@ -961,8 +969,8 @@ def get_meeting_sdk_signature(
         "sdk_key": sdk_key,
         "meeting_number": meeting.zoom_meeting_id,
         "password": meeting.zoom_password or "",
-        "user_name": current_user.full_name or current_user.email,
-        "user_email": current_user.email,
+        "user_name": actor(current_user).full_name or actor(current_user).email,
+        "user_email": actor(current_user).email,
         "role": role,
         "zak": zak,
         "join_url": meeting.join_url,
@@ -1078,7 +1086,7 @@ def send_meeting_chat(
     is_host = _user_can_manage_meeting(current_user, meeting, db)
     msg = meeting_chat.post_message(
         db, meeting_id, body,
-        sender_name=current_user.full_name or current_user.email,
+        sender_name=actor(current_user).full_name or actor(current_user).email,
         sender_role="Host" if is_host else "Team",
         user_id=current_user.id,
     )
@@ -1407,14 +1415,14 @@ def invite_participants(
     if not data.invitees:
         return []
 
-    # Validate roles + each invitee references exactly one of user_id / hcp_id / board_kol_id
+    # Validate roles + each invitee references exactly one of user_id / hcp_id / dr_contact_id
     for inv in data.invitees:
         if inv.role not in VALID_PARTICIPANT_ROLES:
             raise HTTPException(status_code=400, detail=f"Invalid role: {inv.role}")
-        if sum(1 for v in (inv.user_id, inv.hcp_id, inv.board_kol_id) if v) != 1:
+        if sum(1 for v in (inv.user_id, inv.hcp_id, inv.dr_contact_id) if v) != 1:
             raise HTTPException(
                 status_code=400,
-                detail="Each invitee must reference exactly one of user_id, hcp_id or board_kol_id",
+                detail="Each invitee must reference exactly one of user_id, hcp_id or dr_contact_id",
             )
 
     # Resolve effective permissions + can_speak per invitee, then enforce the
@@ -1449,23 +1457,17 @@ def invite_participants(
                 detail=f"Invalid or inaccessible hcp_id(s): {sorted(missing_hcp)}",
             )
 
-    # Validate board_kol_id ownership — the advisory-board module's own KOL list
-    # is per account, like the contact book.
-    bk_ids = [inv.board_kol_id for inv in data.invitees if inv.board_kol_id]
-    if bk_ids:
-        valid_bk = {
-            row[0] for row in db.query(BoardKol.id).filter(
-                BoardKol.id.in_(bk_ids),
-                BoardKol.owner_user_id == current_user.id,
-                BoardKol.is_active.is_(True),
-            ).all()
-        }
-        missing_bk = set(bk_ids) - valid_bk
-        if missing_bk:
-            raise HTTPException(
-                status_code=400,
-                detail=f"Invalid or inactive board_kol_id(s): {sorted(missing_bk)}",
-            )
+    # A doctor must be one this person may see in the KOL Database, or already on the board.
+    dr_ids = [inv.dr_contact_id for inv in data.invitees if inv.dr_contact_id]
+    if dr_ids:
+        mine = db.query(DrContact.id).filter(DrContact.id.in_(dr_ids), DrContact.owner_user_id == current_user.id)
+        valid_dr = {i for (i,) in mine}
+        on_board = {i for i in dr_ids if meeting.board and f'"dr:{i}"' in (meeting.board.kol_ids or "")}
+        with all_members(db):
+            valid_dr |= {i for (i,) in mine if i in on_board}
+        missing_dr = set(dr_ids) - valid_dr
+        if missing_dr:
+            raise HTTPException(status_code=400, detail=f"Invalid or inaccessible dr_contact_id(s): {sorted(missing_dr)}")
 
     # Find users / participants already invited so we can skip them silently
     user_ids = [inv.user_id for inv in data.invitees if inv.user_id]
@@ -1486,12 +1488,12 @@ def invite_participants(
             ).all()
         }
 
-    existing_bk_ids: set[int] = set()
-    if bk_ids:
-        existing_bk_ids = {
-            row[0] for row in db.query(MeetingParticipant.board_kol_id).filter(
+    existing_dr_ids: set[int] = set()
+    if dr_ids:
+        existing_dr_ids = {
+            row[0] for row in db.query(MeetingParticipant.dr_contact_id).filter(
                 MeetingParticipant.meeting_id == meeting.id,
-                MeetingParticipant.board_kol_id.in_(bk_ids),
+                MeetingParticipant.dr_contact_id.in_(dr_ids),
             ).all()
         }
 
@@ -1501,13 +1503,13 @@ def invite_participants(
             continue
         if inv.hcp_id and inv.hcp_id in existing_hcp_ids:
             continue
-        if inv.board_kol_id and inv.board_kol_id in existing_bk_ids:
+        if inv.dr_contact_id and inv.dr_contact_id in existing_dr_ids:
             continue
         mp = MeetingParticipant(
             meeting_id=meeting.id,
             user_id=inv.user_id,
             hcp_id=inv.hcp_id,
-            board_kol_id=inv.board_kol_id,
+            dr_contact_id=inv.dr_contact_id,
             role=inv.role,
             can_speak=can_speak,
             permissions=meeting_access.serialize_permissions(perms),

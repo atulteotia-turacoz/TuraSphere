@@ -103,7 +103,10 @@ export default function LiveKitRoom({ fetchToken, sessionKey, onLeave, onRecordT
         // clients / KOLs sit behind corporate firewalls that drop our direct
         // UDP/TCP media ports, and one path for all participants is simpler to
         // support. `?relay=0` on the page URL tries direct media, for debugging.
-        const forceRelay = new URLSearchParams(window.location.search).get('relay') !== '0';
+        // A LiveKit on this very computer (development) is reached directly: there
+        // is no firewall in between, and the relay does not work over loopback.
+        const local = ['localhost', '127.0.0.1'].includes(new URL(data.url).hostname);
+        const forceRelay = !local && new URLSearchParams(window.location.search).get('relay') !== '0';
         await room.connect(data.url, data.token,
           forceRelay ? { rtcConfig: { iceTransportPolicy: 'relay' } } : undefined);
         if (cancelled) return;

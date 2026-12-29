@@ -3,6 +3,7 @@ from datetime import datetime
 from sqlalchemy import Column, Integer, String, Text, DateTime, Enum, ForeignKey, Boolean
 from sqlalchemy.orm import relationship
 from app.core.database import Base
+from app.models.org import MemberOwned
 
 
 class QuestionType(str, enum.Enum):
@@ -34,7 +35,7 @@ class SurveyStatus(str, enum.Enum):
     closed = "closed"
 
 
-class Survey(Base):
+class Survey(MemberOwned, Base):
     __tablename__ = "surveys"
 
     id = Column(Integer, primary_key=True, index=True, autoincrement=True)

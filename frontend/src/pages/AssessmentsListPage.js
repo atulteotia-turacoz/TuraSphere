@@ -10,12 +10,14 @@ import {
 import Pagination from '../components/Pagination';
 import FindKOLsTab from './FindKOLsTab';
 import DrCommunicationsTab from './DrCommunicationsTab';
+import ConferencesTab from './ConferencesTab';
 import {
   listHCPs, listAssessments, createFormLink, listFormLinks,
   deleteFormLink, toggleFormLink, listFormSubmissions, deleteFormSubmission,
-  startAssessmentFromSubmission, scoreWithAI, markSubmissionAssessed, getMe,
+  startAssessmentFromSubmission, scoreWithAI, markSubmissionAssessed,
   downloadSubmissionCV,
 } from '../services/api';
+import { usePermissions } from '../services/permissions';
 
 // Assessed more than six months ago. Declared at module scope so the filter
 // predicate can use it before the insight block below is evaluated.
@@ -492,7 +494,7 @@ function AssessmentsTab() {
             onChange={e => setDateTo(e.target.value)} />
         </div>
 
-        <button type="button" className="btn btn-secondary btn-sm" onClick={exportCsv} disabled={sorted.length === 0}>
+        <button data-perm="assessments.export" type="button" className="btn btn-secondary btn-sm" onClick={exportCsv} disabled={sorted.length === 0}>
           <Download size={15} /> Export CSV
         </button>
       </div>
@@ -518,7 +520,7 @@ function AssessmentsTab() {
               </div>
               <h3 style={{ marginBottom: 6 }}>No Assessments Yet</h3>
               <p style={{ color: 'var(--color-text-secondary)', marginBottom: 20 }}>Create your first HCP profile to start assessing.</p>
-              <button className="btn btn-primary" onClick={() => navigate('/hcp/new')}><Plus size={16} /> New Assessment</button>
+              <button data-perm="assessments.create" className="btn btn-primary" onClick={() => navigate('/hcp/new')}><Plus size={16} /> New Assessment</button>
             </>
           ) : (
             <>
@@ -635,7 +637,7 @@ function AssessmentsTab() {
                           <Eye size={13} /> View Results
                         </Link>
                       ) : (
-                        <Link to={`/hcp/${row.id}/assess`} className="btn btn-sm btn-primary">
+                        <Link data-perm="assessments.create assessments.edit" to={`/hcp/${row.id}/assess`} className="btn btn-sm btn-primary">
                           <ClipboardCheck size={13} /> Assess
                         </Link>
                       )}
@@ -822,7 +824,7 @@ function FormLinksTab({ onCountChange }) {
             <h4 style={{ margin: 0, fontSize: '0.95rem', fontWeight: 600 }}>Form Link</h4>
             <span style={{ background: 'var(--color-primary-bg)', color: 'var(--color-primary)', padding: '1px 8px', borderRadius: 999, fontSize: '0.78rem', fontWeight: 600 }}>{links.length}</span>
           </div>
-          <button className="btn btn-sm btn-primary" onClick={() => setShowCreate(!showCreate)}>
+          <button data-perm="assessment_forms.create" className="btn btn-sm btn-primary" onClick={() => setShowCreate(!showCreate)}>
             <Plus size={13} /> Generate Link
           </button>
         </div>
@@ -867,11 +869,11 @@ function FormLinksTab({ onCountChange }) {
                       <button className="btn btn-sm btn-ghost" onClick={() => window.open(`/form/${link.token}`, '_blank')} title="Open form">
                         <ExternalLink size={13} /> Open
                       </button>
-                      <button className="btn btn-sm btn-ghost" onClick={() => handleToggle(link.id)}
+                      <button data-perm="assessment_forms.edit" className="btn btn-sm btn-ghost" onClick={() => handleToggle(link.id)}
                         title={link.is_active ? 'Deactivate — the link stops accepting submissions' : 'Activate'}>
                         {link.is_active ? <ToggleRight size={15} style={{ color: 'var(--color-success)' }} /> : <ToggleLeft size={15} />}
                       </button>
-                      <button className="btn btn-sm btn-ghost fl-danger" onClick={() => handleDelete(link.id)} title="Delete link and its submissions">
+                      <button data-perm="assessment_forms.delete" className="btn btn-sm btn-ghost fl-danger" onClick={() => handleDelete(link.id)} title="Delete link and its submissions">
                         <Trash2 size={13} />
                       </button>
                     </div>
@@ -1033,7 +1035,7 @@ function FormLinksTab({ onCountChange }) {
                 {/* Actions */}
                 <div style={{ display: 'flex', gap: 6, flexShrink: 0 }}>
                   {(sub.status === 'pending' || sub.status === 'failed') && (
-                    <button className="btn btn-sm btn-primary" onClick={() => handleStartAssessment(sub.id)} disabled={processingId === sub.id}>
+                    <button data-perm="assessments.create" className="btn btn-sm btn-primary" onClick={() => handleStartAssessment(sub.id)} disabled={processingId === sub.id}>
                       {processingId === sub.id ? <><Loader size={13} className="spinning" /> Processing</> : <><Brain size={13} /> Assess</>}
                     </button>
                   )}
@@ -1048,7 +1050,7 @@ function FormLinksTab({ onCountChange }) {
                     onMouseLeave={e => e.currentTarget.style.color = 'var(--color-text-light)'}>
                     <Eye size={13} />
                   </button>
-                  <button className="btn btn-sm btn-ghost" onClick={() => handleDeleteSubmission(sub.id)} title="Delete"
+                  <button data-perm="assessment_forms.delete" className="btn btn-sm btn-ghost" onClick={() => handleDeleteSubmission(sub.id)} title="Delete"
                     style={{ color: 'var(--color-text-light)' }}
                     onMouseEnter={e => e.currentTarget.style.color = 'var(--color-error)'}
                     onMouseLeave={e => e.currentTarget.style.color = 'var(--color-text-light)'}>
@@ -1119,36 +1121,36 @@ function FormLinksTab({ onCountChange }) {
 }
 
 // ─── Main Page ───────────────────────────────────────────
-const TAB_KEYS = ['assessments', 'find-kols', 'form-links', 'dr-comms'];
+const TAB_KEYS = ['assessments', 'find-kols', 'form-links', 'dr-comms', 'conferences'];
+const TAB_PERMS = {
+  assessments: 'assessments.view', 'find-kols': 'find_kols.view',
+  'form-links': 'assessment_forms.view', 'dr-comms': 'kol_database.view',
+  conferences: 'conferences.view',
+};
+const TAB_SERVICE = { assessments: ['assessments', 'assessment_forms'], 'form-links': ['assessment_forms'], 'find-kols': ['find_kols'] };
 const TAB_TITLES = {
   assessments: 'KOL Assessment',
   'find-kols': 'Find New KOLs',
   'form-links': 'KOL Assessment Forms',
   'dr-comms': 'KOL Database',
+  conferences: 'Conference Calendar',
 };
 
 export default function AssessmentsListPage() {
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const [, setPendingCount] = useState(0);
-  const [showFormLink, setShowFormLink] = useState(true);
-  const [showFindKOLs, setShowFindKOLs] = useState(true);
+  const { me, can, isMember } = usePermissions();
+  const services = ['super_admin', 'admin'].includes(me?.role) ? null : me?.effective_services;
+  const has = (key) => (isMember ? can(TAB_PERMS[key]) : !TAB_SERVICE[key] || !Array.isArray(services) || TAB_SERVICE[key].some((s) => services.includes(s)));
+  const tabs = TAB_KEYS.filter(has);
 
   // The tab lives in the URL (?tab=find-kols) so a refresh, a bookmark, or the
   // browser back button all land on the tab the user was actually looking at.
   const tabParam = searchParams.get('tab');
-  const activeTab = TAB_KEYS.includes(tabParam) ? tabParam : 'assessments';
-
-  const setActiveTab = useCallback((key) => {
-    setSearchParams(prev => {
-      const next = new URLSearchParams(prev);
-      if (key === 'assessments') next.delete('tab');
-      else next.set('tab', key);
-      // Find KOLs' own sub-view (?view=pending) belongs to that tab only.
-      if (key !== 'find-kols') next.delete('view');
-      return next;
-    }, { replace: true });
-  }, [setSearchParams]);
+  const wanted = TAB_KEYS.includes(tabParam) ? tabParam : 'assessments';
+  const activeTab = tabs.includes(wanted) ? wanted : tabs[0];
+  const canSeeForms = tabs.includes('form-links');
 
   const refreshPendingCount = useCallback(async () => {
     try {
@@ -1157,37 +1159,17 @@ export default function AssessmentsListPage() {
     } catch {}
   }, []);
 
+  // Keep the address on the tab that is really open (the sidebar reads it too).
   useEffect(() => {
+    if (activeTab && activeTab !== wanted) setSearchParams(activeTab === 'assessments' ? {} : { tab: activeTab }, { replace: true });
+  }, [activeTab, wanted, setSearchParams]);
+
+  useEffect(() => {
+    if (!canSeeForms) return undefined;
     refreshPendingCount();
     const interval = setInterval(refreshPendingCount, 10000);
     return () => clearInterval(interval);
-  }, [refreshPendingCount]);
-
-  useEffect(() => {
-    getMe().then(res => {
-      const role = res.data.role;
-      if (role === 'super_admin' || role === 'admin') return;
-      // Prefer the API's granted ∩ selected set, as App.js does; the raw
-      // selection ignores what an admin actually granted.
-      let services = Array.isArray(res.data.effective_services) ? res.data.effective_services : null;
-      if (!services) {
-        try {
-          services = res.data.allowed_services
-            ? (typeof res.data.allowed_services === 'string' ? JSON.parse(res.data.allowed_services) : res.data.allowed_services)
-            : null;
-        } catch { services = null; }
-      }
-      if (!Array.isArray(services)) return; // no list stored = no restrictions
-      if (!services.includes('assessment_forms')) {
-        setShowFormLink(false);
-        if (activeTab === 'form-links') setActiveTab('assessments');
-      }
-      if (!services.includes('find_kols')) {
-        setShowFindKOLs(false);
-        if (activeTab === 'find-kols') setActiveTab('assessments');
-      }
-    }).catch(() => {});
-  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [refreshPendingCount, canSeeForms]);
 
   return (
     <div className="page container">
@@ -1196,19 +1178,20 @@ export default function AssessmentsListPage() {
       <div className="page-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
         <div>
           <h1 className="sr-only">{TAB_TITLES[activeTab]}</h1>
-          <p style={{ color: 'var(--color-text-secondary)' }}>Manage HCP profiles and KOL assessments</p>
+          <p style={{ color: 'var(--color-text-secondary)' }}>{activeTab === 'conferences' ? 'Conferences your KOLs see in their portal, and notifications about them' : 'Manage HCP profiles and KOL assessments'}</p>
         </div>
         {activeTab === 'assessments' && (
-          <button className="btn btn-primary" onClick={() => navigate('/hcp/new')}>
+          <button data-perm="assessments.create" className="btn btn-primary" onClick={() => navigate('/hcp/new')}>
             <Plus size={16} /> New Assessment
           </button>
         )}
       </div>
 
       {activeTab === 'assessments' && <AssessmentsTab />}
-      {activeTab === 'find-kols' && showFindKOLs && <FindKOLsTab />}
-      {activeTab === 'form-links' && showFormLink && <FormLinksTab onCountChange={refreshPendingCount} />}
+      {activeTab === 'find-kols' && <FindKOLsTab />}
+      {activeTab === 'form-links' && <FormLinksTab onCountChange={refreshPendingCount} />}
       {activeTab === 'dr-comms' && <DrCommunicationsTab />}
+      {activeTab === 'conferences' && <ConferencesTab />}
     </div>
   );
 }

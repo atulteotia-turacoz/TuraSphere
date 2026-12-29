@@ -133,6 +133,21 @@ def on_startup():
                         "WHERE allowed_services IS NOT NULL"
                     ))
                 print("[users.granted_services] column added and backfilled")
+            if "org_owner_id" not in _cols:
+                with engine.begin() as conn:
+                    conn.execute(_text("ALTER TABLE users ADD COLUMN org_owner_id INT NULL, "
+                                       "ADD INDEX ix_users_org_owner_id (org_owner_id)"))
+        # Who in the team made each record (NULL = the organisation admin). Here
+        # rather than further down because the seeds below may read these tables.
+        from app.models.org import MemberOwned
+        for _mapper in Base.registry.mappers:
+            _table = _mapper.local_table.name
+            if issubclass(_mapper.class_, MemberOwned) and _insp.has_table(_table) \
+                    and "member_id" not in {c["name"] for c in _insp.get_columns(_table)}:
+                with engine.begin() as conn:
+                    conn.execute(_text(f"ALTER TABLE `{_table}` ADD COLUMN member_id INT NULL, "
+                                       f"ADD INDEX `ix_{_table}_member_id` (member_id)"))
+                print(f"[{_table}.member_id] column added")
     except Exception as e:
         print(f"[users.granted_services migration] skipped: {e}")
 
@@ -519,9 +534,22 @@ def on_startup():
                         conn.execute(text("ALTER TABLE dr_communications ADD COLUMN email_type VARCHAR(50) NULL"))
                     if "attachments" not in ccols:
                         conn.execute(text("ALTER TABLE dr_communications ADD COLUMN attachments TEXT NULL"))
+                    if "track_token" not in ccols:
+                        conn.execute(text("ALTER TABLE dr_communications ADD COLUMN track_token VARCHAR(64) NULL"))
+                        conn.execute(text("CREATE UNIQUE INDEX ix_dr_communications_track_token "
+                                          "ON dr_communications (track_token)"))
                 if "dr_email_templates" in names:
                     if "attachments" not in {c["name"] for c in insp.get_columns("dr_email_templates")}:
                         conn.execute(text("ALTER TABLE dr_email_templates ADD COLUMN attachments TEXT NULL"))
+                    if "body_format" not in {c["name"] for c in insp.get_columns("dr_email_templates")}:
+                        conn.execute(text("ALTER TABLE dr_email_templates ADD COLUMN body_format "
+                                          "VARCHAR(10) NOT NULL DEFAULT 'text'"))
+                # HTML emailers outgrow TEXT (64 KB).
+                for tbl, null in (("dr_email_templates", "NOT NULL"), ("dr_communications", "NULL")):
+                    if tbl in names:
+                        bcol = next((c for c in insp.get_columns(tbl) if c["name"] == "body"), None)
+                        if bcol is not None and type(bcol["type"]).__name__.upper() == "TEXT":
+                            conn.execute(text(f"ALTER TABLE {tbl} MODIFY COLUMN body MEDIUMTEXT {null}"))
             # Name parts: add the columns, then split every existing full name once.
             if "dr_contacts" in names:
                 ncols = {c["name"] for c in inspect(engine).get_columns("dr_contacts")}
@@ -543,6 +571,37 @@ def on_startup():
                         print(f"[dr_contacts.name_parts] split {len(todo)} name(s)")
         except Exception as e:
             print(f"[dr_comms.email_types migration] skipped: {e}")
+
+        # ── KOL Database is the one list of doctors ──
+        # Boards invite from it (meeting_participants.dr_contact_id), Find New KOLs
+        # moves into it (kol_directory.moved_contact_id). dr_accounts is made by create_all.
+        try:
+            for table, col, ddl in (
+                ("dr_contacts", "institution", "ADD COLUMN institution VARCHAR(255) NULL"),
+                ("meeting_participants", "dr_contact_id",
+                 "ADD COLUMN dr_contact_id INT NULL, "
+                 "ADD INDEX ix_meeting_participants_dr_contact_id (dr_contact_id), "
+                 "ADD CONSTRAINT uq_meeting_participant_dr_contact UNIQUE (meeting_id, dr_contact_id), "
+                 "ADD CONSTRAINT fk_mp_dr_contact FOREIGN KEY (dr_contact_id) "
+                 "REFERENCES dr_contacts(id) ON DELETE CASCADE"),
+                ("kol_directory", "moved_contact_id",
+                 "ADD COLUMN moved_contact_id INT NULL, "
+                 "ADD INDEX ix_kol_directory_moved_contact_id (moved_contact_id), "
+                 "ADD CONSTRAINT fk_kol_directory_moved_contact FOREIGN KEY (moved_contact_id) "
+                 "REFERENCES dr_contacts(id) ON DELETE SET NULL"),
+                # Emails that announce a conference (`conferences` is made by create_all).
+                ("dr_communications", "conference_id",
+                 "ADD COLUMN conference_id INT NULL, "
+                 "ADD INDEX ix_dr_communications_conference_id (conference_id), "
+                 "ADD CONSTRAINT fk_dr_comm_conference FOREIGN KEY (conference_id) "
+                 "REFERENCES conferences(id) ON DELETE SET NULL"),
+            ):
+                if col not in {c["name"] for c in inspect(engine).get_columns(table)}:
+                    with engine.begin() as conn:
+                        conn.execute(text(f"ALTER TABLE {table} {ddl}"))
+                    print(f"[{table}.{col}] column added")
+        except Exception as e:
+            print(f"[KOL Database migration] skipped: {e}")
 
         # ── MABM: add public_token to meeting_documents (public share links) ──
         try:
@@ -921,9 +980,8 @@ def on_startup():
             print(f"[board_clients.invite_sent_at migration] skipped: {e}")
 
         # ── Adboard: the module's own KOL list ──
-        # `board_kols` is auto-created by create_all above. Advisory Boards →
-        # KOLs used to keep this list in the BROWSER (localStorage), so its
-        # entries could never be assigned to a board. See 04_DATABASE_QUERIES.sql.
+        # `board_kols` is no longer used: services/kol_unify.py moves its rows to
+        # the KOL Database at the end of startup.
 
         # ── Adboard: reading-material view tracking ──
         # `meeting_document_views` is auto-created by create_all above; nothing
@@ -1249,6 +1307,13 @@ def on_startup():
             ]
             db.add_all(default_params)
             db.commit()
+
+        # Accounts that joined an organisation's team (once per database).
+        from app.services.org_transfer import run_transfers
+        run_transfers(db)
+        # The boards' old KOL list joins the KOL Database (once per database).
+        from app.services.kol_unify import move_board_kols
+        move_board_kols(db)
     finally:
         db.close()
 

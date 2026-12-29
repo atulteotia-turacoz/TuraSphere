@@ -18,6 +18,7 @@ from pydantic import BaseModel
 
 from app.core.database import get_db
 from app.core.security import get_current_user
+from app.core.workspace import actor
 from app.models.user import User
 from app.models.smtp_config import SmtpConfig
 from app.models.meeting_provider import MeetingProviderConfig, MeetingProvider
@@ -185,7 +186,7 @@ def send_test_email(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    to = (data.to or current_user.email or "").strip()
+    to = (data.to or actor(current_user).email or "").strip()
     if not to:
         raise HTTPException(status_code=400, detail="No recipient email available.")
     log = email_service.send_email(

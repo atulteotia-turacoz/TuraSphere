@@ -94,6 +94,8 @@ def _display(mp: MeetingParticipant):
     """
     if mp.hcp_id and mp.hcp:
         return mp.hcp.full_name, mp.hcp.institution
+    if mp.dr_contact_id and mp.dr_contact:
+        return mp.dr_contact.name, mp.dr_contact.institution
     if mp.board_kol_id and mp.board_kol:
         return mp.board_kol.name, mp.board_kol.affiliation
     if mp.user_id and mp.user:
@@ -238,6 +240,7 @@ def build_engagement(db: Session, meeting: BoardMeeting) -> dict:
     panel = []
     seen_hcp = set()
     seen_board_kol = set()
+    seen_doctor = set()
 
     for mp in experts:
         row = _expert_dict(mp)
@@ -245,12 +248,14 @@ def build_engagement(db: Session, meeting: BoardMeeting) -> dict:
             continue
         hcp = mp.hcp if mp.hcp_id else None
         bk = mp.board_kol if mp.board_kol_id else None
+        doc = mp.dr_contact if mp.dr_contact_id else None
         row.update({
             "hcp_id": mp.hcp_id,
             "board_kol_id": mp.board_kol_id,
-            "specialty": (hcp.specialty if hcp else None) or (bk.specialty if bk else None),
-            "affiliation": (hcp.institution if hcp else None) or (bk.affiliation if bk else None) or row.get("organization"),
-            "country": (hcp.country if hcp else None) or (bk.country if bk else None),
+            "dr_contact_id": mp.dr_contact_id,
+            "specialty": (hcp.specialty if hcp else None) or (bk.specialty if bk else None) or (doc.speciality if doc else None),
+            "affiliation": (hcp.institution if hcp else None) or (bk.affiliation if bk else None) or (doc.institution if doc else None) or row.get("organization"),
+            "country": (hcp.country if hcp else None) or (bk.country if bk else None) or (doc.region if doc else None),
             "invited": True,
             "opened_any": mp.id in readers_any,
             "sections_opened": sum(1 for sec in section_rows if mp.id in readers.get(sec["id"], set())),
@@ -260,6 +265,8 @@ def build_engagement(db: Session, meeting: BoardMeeting) -> dict:
             seen_hcp.add(mp.hcp_id)
         if mp.board_kol_id:
             seen_board_kol.add(mp.board_kol_id)
+        if mp.dr_contact_id:
+            seen_doctor.add(mp.dr_contact_id)
         panel.append(row)
 
     # Board-assigned KOLs who have not been invited to the meeting yet.
@@ -272,10 +279,13 @@ def build_engagement(db: Session, meeting: BoardMeeting) -> dict:
     # so it is listed from its own table below.
     hcp_assigned = []
     own_assigned = []
+    dr_assigned = []
     for v in assigned_ids:
         text = str(v).strip()
         if text.startswith("own:") and text[4:].isdigit():
             own_assigned.append(int(text[4:]))
+        elif text.startswith("dr:") and text[3:].isdigit():
+            dr_assigned.append(int(text[3:]))
         elif text.startswith("hcp:") and text[4:].isdigit():
             hcp_assigned.append(int(text[4:]))
         elif text.isdigit():
@@ -322,6 +332,22 @@ def build_engagement(db: Session, meeting: BoardMeeting) -> dict:
                 "opened_any": False,
                 "sections_opened": 0,
                 "comment_count": 0,
+            })
+
+    # Doctors from the KOL Database who are on the board but not invited yet.
+    dr_assigned = [i for i in dr_assigned if i not in seen_doctor]
+    if dr_assigned:
+        from app.core.workspace import all_members
+        from app.models.dr_communication import DrContact
+        with all_members(db):
+            doctors = db.query(DrContact).filter(DrContact.id.in_(dr_assigned),
+                                                 DrContact.owner_user_id == board.created_by).all()
+        for d in doctors:
+            panel.append({
+                "id": f"dr-{d.id}", "hcp_id": None, "dr_contact_id": d.id, "name": d.name,
+                "organization": d.institution, "affiliation": d.institution, "specialty": d.speciality,
+                "country": d.region, "profile_path": None, "role": None, "joined_at": None,
+                "invited": False, "opened_any": False, "sections_opened": 0, "comment_count": 0,
             })
 
     panel.sort(key=lambda e: (e["name"] or "").lower())

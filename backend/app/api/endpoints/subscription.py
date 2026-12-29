@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session
 from typing import List
 
 from app.core.database import get_db
-from app.core.security import get_current_user
+from app.core.security import get_current_user, get_login_user
 from app.models.user import User
 from app.models.subscription_plan import SubscriptionPlan
 from app.models.configuration import PaymentGateway
@@ -29,7 +29,7 @@ router = APIRouter(prefix="/account", tags=["Account & Subscription"])
 # ─── Profile ──────────────────────────────────────────────────────
 
 @router.get("/profile")
-def get_profile(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+def get_profile(user: User = Depends(get_login_user), db: Session = Depends(get_db)):
     role_str = user.role.value if hasattr(user.role, 'value') else str(user.role)
     return {
         "id": user.id, "email": user.email, "full_name": user.full_name,
@@ -39,12 +39,14 @@ def get_profile(user: User = Depends(get_current_user), db: Session = Depends(ge
 
 
 @router.put("/profile")
-def update_profile(data: UserProfileUpdate, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+def update_profile(data: UserProfileUpdate, user: User = Depends(get_login_user), db: Session = Depends(get_db)):
     if data.full_name is not None:
         user.full_name = data.full_name
-    if data.organization is not None:
+    # A team member's organisation and modules come from their admin.
+    own_account = user.org_owner_id is None
+    if data.organization is not None and own_account:
         user.organization = data.organization
-    if data.allowed_services is not None:
+    if data.allowed_services is not None and own_account:
         # Clamped to what an admin granted. This endpoint is guarded only by
         # "is logged in", so before the clamp any user could POST themselves
         # every module — the Dissemination Toolkit was effectively a

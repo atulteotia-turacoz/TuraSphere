@@ -5,6 +5,7 @@ from sqlalchemy import Column, Integer, String, Text, DateTime, Enum, ForeignKey
 from sqlalchemy.orm import relationship
 
 from app.core.database import Base
+from app.models.org import MemberOwned
 
 
 class BoardStatus(str, enum.Enum):
@@ -31,7 +32,7 @@ class BoardFormat(str, enum.Enum):
     hybrid = "hybrid"
 
 
-class AdvisoryBoard(Base):
+class AdvisoryBoard(MemberOwned, Base):
     __tablename__ = "advisory_boards"
 
     id = Column(Integer, primary_key=True, index=True, autoincrement=True)

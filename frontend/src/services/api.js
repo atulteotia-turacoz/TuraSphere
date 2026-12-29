@@ -80,13 +80,9 @@ export const createHCP = (data) => api.post('/hcp/', data);
 export const checkHCPDuplicate = (data) => api.post('/hcp/check-duplicate', data);
 export const listHCPs = (params) => api.get('/hcp/', { params });
 
-// The advisory-board module's OWN KOL list (Advisory Boards -> KOLs).
-// Separate from the KOL module's /hcp directory; a board's panel can draw
-// from either, and kol_ids tags which with "own:" / "hcp:".
-export const listBoardKols = (params) => api.get('/board-kols', { params });
-export const createBoardKol = (data) => api.post('/board-kols', data);
-export const updateBoardKol = (id, data) => api.patch(`/board-kols/${id}`, data);
-export const deleteBoardKol = (id) => api.delete(`/board-kols/${id}`);
+// The doctors a board can pick: the KOL Database, ids tagged "dr:12" (older boards
+// may still hold "hcp:31").
+export const listBoardKols = () => api.get('/board-kols');
 export const getHCP = (id) => api.get(`/hcp/${id}`);
 export const updateHCP = (id, data) => api.put(`/hcp/${id}`, data);
 export const deleteHCP = (id) => api.delete(`/hcp/${id}`);
@@ -700,6 +696,7 @@ export const createKOL = (data) => api.post('/kol-directory/', data);
 export const bulkCreateKOLs = (items) => api.post('/kol-directory/bulk', { items });
 export const updateKOL = (id, data) => api.put(`/kol-directory/${id}`, data);
 export const deleteKOL = (id) => api.delete(`/kol-directory/${id}`);
+export const moveKOLsToDatabase = (ids) => api.post('/kol-directory/move-to-database', { ids });
 export const deleteKOLsBulk = (ids) => api.post('/kol-directory/delete/bulk', { ids });
 // Total experience for KOLs saved without it (runs in the background).
 export const getExperienceMissing = () => api.get('/kol-directory/experience/missing');
@@ -769,6 +766,13 @@ export const importDrContacts = (file) => {
   fd.append('file', file);
   return api.post('/dr-comms/import', fd);
 };
+export const getDrAccount = (id) => api.get(`/dr-comms/contacts/${id}/account`);
+export const createDrAccount = (id, data) => api.post(`/dr-comms/contacts/${id}/account`, data);
+export const updateDrAccount = (id, data) => api.put(`/dr-comms/contacts/${id}/account`, data);
+export const listDrProjects = (id) => api.get(`/dr-comms/contacts/${id}/projects`);
+export const createDrProject = (id, data) => api.post(`/dr-comms/contacts/${id}/projects`, data);
+export const updateDrProject = (id, projectId, data) => api.put(`/dr-comms/contacts/${id}/projects/${projectId}`, data);
+export const deleteDrProject = (id, projectId) => api.delete(`/dr-comms/contacts/${id}/projects/${projectId}`);
 export const listDrCommunications = (id) => api.get(`/dr-comms/contacts/${id}/communications`);
 export const logDrCommunication = (id, data) => api.post(`/dr-comms/contacts/${id}/communications`, data);
 export const deleteDrCommunication = (commId) => api.delete(`/dr-comms/communications/${commId}`);
@@ -786,12 +790,26 @@ export const uploadDrAttachment = (file) => {
   return api.post('/dr-comms/attachments', fd);
 };
 export const drFileUrl = (path) => `${API_BASE}${path}`;
+export const listConferences = () => api.get('/conferences');
+export const createConference = (data) => api.post('/conferences', data);
+export const updateConference = (id, data) => api.put(`/conferences/${id}`, data);
+export const deleteConference = (id) => api.delete(`/conferences/${id}`);
 export const listDrEmailTypes = () => api.get('/dr-comms/email-types');
 export const listDrFailedEmails = () => api.get('/dr-comms/failed');
-export const resendDrEmails = (data) => api.post('/dr-comms/resend', data);
+export const resendDrEmails = (data) => api.post('/dr-comms/resend', { ...data, ...drLinks() });
 export const listDrEmailLog = () => api.get('/dr-comms/email-log');
 export const getDrCommunication = (id) => api.get(`/dr-comms/communications/${id}`);
 // tz_offset: the export shows times in the user's own time zone (stored in UTC).
 const tzOffset = () => -new Date().getTimezoneOffset();
 export const exportDrContacts = (data) => api.post('/dr-comms/export', { ...data, tz_offset: tzOffset() }, { responseType: 'blob' });
 export const exportDrEmailLog = (data) => api.post('/dr-comms/email-log/export', { ...data, tz_offset: tzOffset() }, { responseType: 'blob' });
+
+// Users & Roles (organisation admin)
+export const getTeamCatalog = () => api.get('/team/catalog');
+export const listTeamRoles = () => api.get('/team/roles');
+export const saveTeamRole = (id, data) => (id ? api.put(`/team/roles/${id}`, data) : api.post('/team/roles', data));
+export const deleteTeamRole = (id) => api.delete(`/team/roles/${id}`);
+export const listTeamUsers = () => api.get('/team/users');
+export const saveTeamUser = (id, data) => (id ? api.put(`/team/users/${id}`, data) : api.post('/team/users', data));
+export const deleteTeamUser = (id) => api.delete(`/team/users/${id}`);
+export const listTeamRecords = (module, params) => api.get(`/team/records/${module}`, { params });

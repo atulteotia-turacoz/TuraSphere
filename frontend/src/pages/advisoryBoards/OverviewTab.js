@@ -1,14 +1,14 @@
 import React, { useEffect, useState } from 'react';
 import { Briefcase, Calendar, Users, Receipt, Plus, ArrowRight, CheckCircle, Clock, ClipboardList, ExternalLink, AlertTriangle } from 'lucide-react';
 import {
-  listBoards, listKols, BOARD_STATUSES, BOARD_STATUS_BY_ID,
+  listBoards, BOARD_STATUSES, BOARD_STATUS_BY_ID,
   PHASES, PHASE_BY_ID, SERVICES, estimateBoardCost, formatMoney,
 } from './data';
-import { listPendingPreMeetingSurveys, getAccountConfigStatus, listAllMeetings } from '../../services/api';
+import { listPendingPreMeetingSurveys, getAccountConfigStatus, listAllMeetings, listBoardKols } from '../../services/api';
 
 export default function OverviewTab({ onOpenBoard, onTab }) {
   const [boards, setBoards] = useState([]);
-  const [kols, setKols] = useState([]);
+  const [totalKols, setTotalKols] = useState(0);
   const [meetings, setMeetings] = useState([]);
 
   useEffect(() => {
@@ -21,7 +21,7 @@ export default function OverviewTab({ onOpenBoard, onTab }) {
     listAllMeetings({})
       .then(r => { if (!cancelled) setMeetings(r.data || []); })
       .catch(() => { /* leave empty */ });
-    setKols(listKols());
+    listBoardKols().then(r => { if (!cancelled) setTotalKols((r.data || []).filter(k => k.source === 'dr').length); }).catch(() => {});
     return () => { cancelled = true; };
   }, []);
 
@@ -33,7 +33,6 @@ export default function OverviewTab({ onOpenBoard, onTab }) {
   // everything that is neither finished nor abandoned.
   const activeCount = boards.filter(b => !['completed', 'cancelled'].includes(b.status)).length;
   const completedCount = boards.filter(b => b.status === 'completed').length;
-  const totalKols = kols.length;
   // A service is "priced" once its catalog row has a non-zero default_price.
   const pricedCount = SERVICES.filter((s) => Number(s.defaultPrice) > 0).length;
 
@@ -123,7 +122,7 @@ export default function OverviewTab({ onOpenBoard, onTab }) {
       <div className="stats-row" style={{ marginBottom: 22 }}>
         <Stat icon={<Briefcase size={20} />} colorClass="primary" label="Total Boards" value={totalBoards} />
         <Stat icon={<Clock size={20} />}     colorClass="warning" label="In Pipeline" value={activeCount} sub={`${completedCount} completed`} />
-        <Stat icon={<Users size={20} />}     colorClass="success" label="KOLs in Directory" value={totalKols} />
+        <Stat icon={<Users size={20} />}     colorClass="success" label="KOLs in KOL Database" value={totalKols} />
         <Stat icon={<Receipt size={20} />}   colorClass="info"    label="Pipeline Value" value={pipelineValue > 0 ? formatMoney(pipelineValue, 'USD') : '—'} sub={`${pricedCount}/${SERVICES.length} services priced`} />
         <Stat icon={<Calendar size={20} />}  colorClass="info"    label="Upcoming Meetings"
               value={upcomingMeetings.length}
@@ -263,7 +262,7 @@ export default function OverviewTab({ onOpenBoard, onTab }) {
             <div style={{ padding: 30, textAlign: 'center', color: 'var(--color-text-secondary)' }}>
               <Calendar size={28} style={{ color: 'var(--color-text-light)', marginBottom: 6 }} />
               <p style={{ margin: '0 0 10px', fontSize: '0.88rem' }}>No advisory boards in the pipeline.</p>
-              <button className="btn btn-sm btn-primary" onClick={() => onTab?.('boards')}><Plus size={13} /> Create one</button>
+              <button data-perm="advisory_boards.create" className="btn btn-sm btn-primary" onClick={() => onTab?.('boards')}><Plus size={13} /> Create one</button>
             </div>
           ) : (
             <div>

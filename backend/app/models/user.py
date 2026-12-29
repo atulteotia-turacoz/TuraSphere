@@ -22,6 +22,9 @@ class User(Base):
     hashed_password = Column(String(512), nullable=False)
     role = Column(Enum(UserRole), default=UserRole.user, nullable=False)
     organization = Column(String(255), nullable=True)
+    # Set on a team member: the organisation admin account they belong to. NULL is
+    # a top-level account, i.e. the admin of its own organisation.
+    org_owner_id = Column(Integer, nullable=True, index=True)
     is_active = Column(Boolean, default=True, nullable=False)
     # What an ADMIN has granted this user. NULL means "everything" — that is the
     # backwards-compatible reading for accounts created before this existed.

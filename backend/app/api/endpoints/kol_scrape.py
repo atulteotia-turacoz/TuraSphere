@@ -18,6 +18,7 @@ from sqlalchemy.orm import Session
 
 from app.core.database import get_db
 from app.core.security import get_current_user
+from app.core.workspace import across_members, all_members
 from app.models.kol_directory import KOLDirectoryEntry
 from app.models.kol_pending import KOLPendingEntry
 from app.models.master_data import MasterData, MasterDataType, parse_keywords
@@ -550,6 +551,7 @@ def scrape(criteria: ScrapeCriteria, db: Session = Depends(get_db),
             "count": len(candidates), "candidates": candidates, "notes": notes}
 
 
+@across_members
 def _flag_already_known(db: Session, user_id: int, candidates: list[dict]) -> None:
     """Mark candidates already in this account's directory / pending queue, so the
     UI can grey them out instead of the user re-submitting duplicates.
@@ -638,55 +640,56 @@ def _flag_already_known(db: Session, user_id: int, candidates: list[dict]) -> No
 def submit_for_approval(data: PendingSubmit, background: BackgroundTasks,
                         db: Session = Depends(get_db),
                         current_user: User = Depends(get_current_user)):
-    existing = {
-        h.lower() for (h,) in db.query(KOLPendingEntry.x_username)
-        .filter(KOLPendingEntry.user_id == current_user.id,
-                KOLPendingEntry.status == "pending",
-                KOLPendingEntry.x_username.isnot(None)).all() if h
-    }
-    already_directory = {
-        h.lower() for (h,) in db.query(KOLDirectoryEntry.x_username)
-        .filter(KOLDirectoryEntry.user_id == current_user.id,
-                KOLDirectoryEntry.x_username.isnot(None)).all() if h
-    }
-    # Practo candidates are identified by profile URL rather than handle.
-    existing_urls = {
-        u for (u,) in db.query(KOLPendingEntry.practo_profile_url)
-        .filter(KOLPendingEntry.user_id == current_user.id,
-                KOLPendingEntry.status == "pending",
-                KOLPendingEntry.practo_profile_url.isnot(None)).all() if u
-    }
-    existing_urls |= {
-        u for (u,) in db.query(KOLDirectoryEntry.practo_profile_url)
-        .filter(KOLDirectoryEntry.user_id == current_user.id,
-                KOLDirectoryEntry.practo_profile_url.isnot(None)).all() if u
-    }
+    with all_members(db):   # already found by a colleague counts as found
+        existing = {
+            h.lower() for (h,) in db.query(KOLPendingEntry.x_username)
+            .filter(KOLPendingEntry.user_id == current_user.id,
+                    KOLPendingEntry.status == "pending",
+                    KOLPendingEntry.x_username.isnot(None)).all() if h
+        }
+        already_directory = {
+            h.lower() for (h,) in db.query(KOLDirectoryEntry.x_username)
+            .filter(KOLDirectoryEntry.user_id == current_user.id,
+                    KOLDirectoryEntry.x_username.isnot(None)).all() if h
+        }
+        # Practo candidates are identified by profile URL rather than handle.
+        existing_urls = {
+            u for (u,) in db.query(KOLPendingEntry.practo_profile_url)
+            .filter(KOLPendingEntry.user_id == current_user.id,
+                    KOLPendingEntry.status == "pending",
+                    KOLPendingEntry.practo_profile_url.isnot(None)).all() if u
+        }
+        existing_urls |= {
+            u for (u,) in db.query(KOLDirectoryEntry.practo_profile_url)
+            .filter(KOLDirectoryEntry.user_id == current_user.id,
+                    KOLDirectoryEntry.practo_profile_url.isnot(None)).all() if u
+        }
 
-    # Google candidates are identified by the page URL they were found on.
-    existing_web = {
-        u for (u,) in db.query(KOLPendingEntry.web_profile_url)
-        .filter(KOLPendingEntry.user_id == current_user.id,
-                KOLPendingEntry.status == "pending",
-                KOLPendingEntry.web_profile_url.isnot(None)).all() if u
-    }
-    existing_web |= {
-        u for (u,) in db.query(KOLDirectoryEntry.web_profile_url)
-        .filter(KOLDirectoryEntry.user_id == current_user.id,
-                KOLDirectoryEntry.web_profile_url.isnot(None)).all() if u
-    }
+        # Google candidates are identified by the page URL they were found on.
+        existing_web = {
+            u for (u,) in db.query(KOLPendingEntry.web_profile_url)
+            .filter(KOLPendingEntry.user_id == current_user.id,
+                    KOLPendingEntry.status == "pending",
+                    KOLPendingEntry.web_profile_url.isnot(None)).all() if u
+        }
+        existing_web |= {
+            u for (u,) in db.query(KOLDirectoryEntry.web_profile_url)
+            .filter(KOLDirectoryEntry.user_id == current_user.id,
+                    KOLDirectoryEntry.web_profile_url.isnot(None)).all() if u
+        }
 
-    # CTRI candidates are identified by their normalised name.
-    existing_ctri = {
-        k for (k,) in db.query(KOLPendingEntry.ctri_key)
-        .filter(KOLPendingEntry.user_id == current_user.id,
-                KOLPendingEntry.status == "pending",
-                KOLPendingEntry.ctri_key.isnot(None)).all() if k
-    }
-    existing_ctri |= {
-        k for (k,) in db.query(KOLDirectoryEntry.ctri_key)
-        .filter(KOLDirectoryEntry.user_id == current_user.id,
-                KOLDirectoryEntry.ctri_key.isnot(None)).all() if k
-    }
+        # CTRI candidates are identified by their normalised name.
+        existing_ctri = {
+            k for (k,) in db.query(KOLPendingEntry.ctri_key)
+            .filter(KOLPendingEntry.user_id == current_user.id,
+                    KOLPendingEntry.status == "pending",
+                    KOLPendingEntry.ctri_key.isnot(None)).all() if k
+        }
+        existing_ctri |= {
+            k for (k,) in db.query(KOLDirectoryEntry.ctri_key)
+            .filter(KOLDirectoryEntry.user_id == current_user.id,
+                    KOLDirectoryEntry.ctri_key.isnot(None)).all() if k
+        }
 
     created, skipped = [], 0
     for item in data.items:
@@ -920,26 +923,27 @@ def approve_pending(entry_id: int, action: ReviewAction = ReviewAction(),
     # Skip creating a duplicate if this candidate is already in the directory —
     # matched on handle for X entries, on profile URL for Practo ones.
     dupe = None
-    if entry.x_username:
-        dupe = db.query(KOLDirectoryEntry).filter(
-            KOLDirectoryEntry.user_id == entry.user_id,
-            func.lower(KOLDirectoryEntry.x_username) == entry.x_username.lower(),
-        ).first()
-    elif entry.practo_profile_url:
-        dupe = db.query(KOLDirectoryEntry).filter(
-            KOLDirectoryEntry.user_id == entry.user_id,
-            KOLDirectoryEntry.practo_profile_url == entry.practo_profile_url,
-        ).first()
-    elif entry.web_profile_url:
-        dupe = db.query(KOLDirectoryEntry).filter(
-            KOLDirectoryEntry.user_id == entry.user_id,
-            KOLDirectoryEntry.web_profile_url == entry.web_profile_url,
-        ).first()
-    elif entry.ctri_key:
-        dupe = db.query(KOLDirectoryEntry).filter(
-            KOLDirectoryEntry.user_id == entry.user_id,
-            KOLDirectoryEntry.ctri_key == entry.ctri_key,
-        ).first()
+    with all_members(db):
+        if entry.x_username:
+            dupe = db.query(KOLDirectoryEntry).filter(
+                KOLDirectoryEntry.user_id == entry.user_id,
+                func.lower(KOLDirectoryEntry.x_username) == entry.x_username.lower(),
+            ).first()
+        elif entry.practo_profile_url:
+            dupe = db.query(KOLDirectoryEntry).filter(
+                KOLDirectoryEntry.user_id == entry.user_id,
+                KOLDirectoryEntry.practo_profile_url == entry.practo_profile_url,
+            ).first()
+        elif entry.web_profile_url:
+            dupe = db.query(KOLDirectoryEntry).filter(
+                KOLDirectoryEntry.user_id == entry.user_id,
+                KOLDirectoryEntry.web_profile_url == entry.web_profile_url,
+            ).first()
+        elif entry.ctri_key:
+            dupe = db.query(KOLDirectoryEntry).filter(
+                KOLDirectoryEntry.user_id == entry.user_id,
+                KOLDirectoryEntry.ctri_key == entry.ctri_key,
+            ).first()
 
     if dupe is None:
         bio = (entry.x_bio or "").strip()
@@ -956,6 +960,7 @@ def approve_pending(entry_id: int, action: ReviewAction = ReviewAction(),
         ] if p)
         kol = KOLDirectoryEntry(
             user_id=entry.user_id,
+            member_id=entry.member_id,   # stays with whoever found it
             title=entry.title,
             first_name=entry.first_name,
             last_name=entry.last_name,

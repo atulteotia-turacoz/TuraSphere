@@ -11,7 +11,8 @@ from pydantic import BaseModel
 
 from app.core.config import settings
 from app.core.database import get_db
-from app.core.security import get_current_user, get_super_admin, verify_password, create_access_token, decode_token
+from app.core.security import get_current_user, get_super_admin, workspace_of, verify_password, create_access_token, decode_token
+from app.core.workspace import actor, can
 from app.models.user import User
 from app.models.poll import Poll, PollVote, PollStatus
 
@@ -100,7 +101,8 @@ def _poll_to_dict(poll: Poll, include_votes: bool = False):
         "token": poll.token,
         "status": poll.status.value if hasattr(poll.status, 'value') else poll.status,
         "join_code": poll.join_code,
-        "present_token": poll.present_token,
+        # Whoever holds this key controls the live poll.
+        "present_token": poll.present_token if can(poll, "polling.edit") else None,
         "live_question": poll.live_question,
         "is_live": bool(poll.is_live),
         "vote_count": len(poll.votes),
@@ -760,9 +762,19 @@ def office_addin_login(data: AddinLogin, db: Session = Depends(get_db)):
         raise HTTPException(status_code=401, detail="Wrong email or password")
     if not user.is_active:
         raise HTTPException(status_code=403, detail="Account is deactivated")
+    _addin_workspace(user, db)
     token = create_access_token({"sub": str(user.id), "typ": "poll_addin", "pw": _pw_tag(user)},
                                 expires_delta=timedelta(days=ADDIN_TOKEN_DAYS))
     return {"token": token, "name": user.full_name or user.email}
+
+
+def _addin_workspace(user: User, db: Session) -> User:
+    """A team member presents their organisation's polls, if a role lets them."""
+    owner, perms = workspace_of(user, db)
+    if perms is not None and "polling.edit" not in perms:
+        raise HTTPException(status_code=403, detail="Presenting needs the Edit permission for Polling. "
+                                                    "Ask your organisation admin.")
+    return owner
 
 
 def _addin_user(authorization: Optional[str], db: Session) -> User:
@@ -776,7 +788,7 @@ def _addin_user(authorization: Optional[str], db: Session) -> User:
     user = db.query(User).filter(User.id == int(payload.get("sub") or 0)).first()
     if not user or not user.is_active or payload.get("pw") != _pw_tag(user):
         raise HTTPException(status_code=401, detail="Please sign in again")
-    return user
+    return _addin_workspace(user, db)
 
 
 def _addin_poll_dict(p: Poll) -> dict:
@@ -804,7 +816,8 @@ def office_addin_polls(authorization: Optional[str] = Header(None), db: Session 
     if any([_ensure_live_keys(p, db) for p in polls]):
         db.commit()
     out = [_addin_poll_dict(p) for p in polls if _get_questions(p)]
-    return {"name": user.full_name or user.email, "polls": out}
+    person = actor(user)
+    return {"name": person.full_name or person.email, "polls": out}
 
 
 class AddinQuestion(BaseModel):
@@ -851,6 +864,9 @@ def office_addin_create(data: AddinPollCreate, authorization: Optional[str] = He
         poll.is_live = True
         _ensure_live_keys(poll, db)
     else:
+        if not can(db, "polling.create"):
+            raise HTTPException(status_code=403, detail="Creating a poll needs the Create permission for Polling. "
+                                                        "Ask your organisation admin.")
         poll = Poll(user_id=user.id, title=(data.title or "").strip() or title[:200],
                     questions=json.dumps([question]), show_results=True, require_name=False,
                     token=uuid.uuid4().hex, status=PollStatus.active, is_live=True)

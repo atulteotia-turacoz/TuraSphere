@@ -1,22 +1,7 @@
 """
-The advisory-board module's OWN KOL list (Advisory Boards → KOLs).
-
-Distinct from the KOL module on purpose. A board's expert panel is assembled
-from two places and the product treats both as first-class:
-
-  * `hcp_profiles` — the KOL module's profile directory, carrying affiliations,
-    years of experience, CV and assessments. Meeting invitations already draw
-    from here, and these are the records the expert dashboard's header and the
-    `/hcp/:id` profile links depend on.
-  * `board_kols` — this table. Experts the advisory-board team knows about but
-    who have no HCP profile: an external advisor, a client-side attendee, a
-    name jotted down while scoping a board.
-
-This list used to live in the browser's localStorage (`data.js`), which meant an
-entry existed only on the machine that typed it, vanished on another, and could
-never be assigned to a board — `advisory_boards.kol_ids` is server-side, and the
-localStorage ids were strings like "kol_m1x2abc3" that its `List[int]` rejected.
-That is the bug this table closes.
+The advisory-board module's OLD KOL list. Doctors are now added only in the KOL
+Database (`dr_contacts`); services/kol_unify.py moved these rows there once. The
+table is kept as a record of what was moved and nothing writes to it any more.
 """
 from datetime import datetime
 
@@ -24,9 +9,10 @@ from sqlalchemy import Column, Integer, String, Text, Boolean, DateTime, Foreign
 from sqlalchemy.orm import relationship
 
 from app.core.database import Base
+from app.models.org import MemberOwned
 
 
-class BoardKol(Base):
+class BoardKol(MemberOwned, Base):
     __tablename__ = "board_kols"
     __table_args__ = (
         Index("ix_board_kols_owner_active", "owner_user_id", "is_active"),

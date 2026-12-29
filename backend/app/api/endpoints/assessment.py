@@ -11,6 +11,7 @@ from typing import Optional, List
 from pydantic import BaseModel
 from app.core.database import get_db
 from app.core.security import get_current_user
+from app.core.workspace import actor
 from app.models.user import User
 from app.models.hcp import HCPProfile, HCPStatus
 from app.models.assessment import Assessment
@@ -921,10 +922,10 @@ def list_assessments(skip: int = Query(0, ge=0), limit: int = Query(20, ge=1, le
         owner = hcp.user_id if hcp else None
         if owner not in scale_by_owner:
             scale_by_owner[owner] = full_scale(db, owner)
-        total, verified = verify_counts.get(a.id, (0, 0))
+        scored, verified = verify_counts.get(a.id, (0, 0))
         if a.rejection_reason:
             approval_status = "rejected"
-        elif total and int(verified) >= total:
+        elif scored and int(verified) >= scored:
             approval_status = "approved"
         else:
             approval_status = "pending"
@@ -1051,7 +1052,7 @@ def override_parameter_score(
     previous = score.score
     score.score = data.score
     score.justification = (data.justification or "").strip() or (
-        f"Set manually by {current_user.full_name or current_user.email}."
+        f"Set manually by {actor(current_user).full_name or actor(current_user).email}."
     )
     score.scoring_source = "manual"
     score.is_verified = True

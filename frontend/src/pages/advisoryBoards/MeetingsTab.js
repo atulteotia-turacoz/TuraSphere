@@ -203,7 +203,7 @@ export default function MeetingsTab({ onOpenMeeting }) {
           <Download size={15} /> Export CSV
         </button>
 
-        <button className="btn btn-sm btn-primary" onClick={() => setShowCreate(true)}>
+        <button data-perm="advisory_boards.create" className="btn btn-sm btn-primary" onClick={() => setShowCreate(true)}>
           <Plus size={14} /> New Meeting
         </button>
       </div>
@@ -275,7 +275,7 @@ export default function MeetingsTab({ onOpenMeeting }) {
           <p style={{ margin: '0 0 16px', color: 'var(--color-text-secondary)', fontSize: '0.88rem' }}>
             Schedule your first MABM session — pre-meeting docs, live agenda, post-meeting transcript.
           </p>
-          <button className="btn btn-primary" onClick={() => setShowCreate(true)}>
+          <button data-perm="advisory_boards.create" className="btn btn-primary" onClick={() => setShowCreate(true)}>
             <Plus size={14} /> Create your first meeting
           </button>
         </div>
@@ -337,7 +337,7 @@ export default function MeetingsTab({ onOpenMeeting }) {
 
                       <div className="mt-actions">
                         {joinable && (
-                          <button
+                          <button data-perm="advisory_boards.host"
                             className="btn btn-sm btn-primary"
                             onClick={() => window.open(`/meeting-room/${m.id}`, '_blank')}
                             title="Join in this app"
@@ -346,7 +346,7 @@ export default function MeetingsTab({ onOpenMeeting }) {
                           </button>
                         )}
                         {canDelete && (
-                          <button
+                          <button data-perm="advisory_boards.delete"
                             className="mt-icon-btn is-danger"
                             onClick={() => removeMeeting(m)}
                             disabled={deletingId === m.id}
