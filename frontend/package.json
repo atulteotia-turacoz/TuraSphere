@@ -2,7 +2,7 @@
   "name": "frontend",
   "version": "0.1.0",
   "private": true,
-  "homepage": "https://turaquant.turacoz.com",
+  "homepage": "https://turasphere.com",
   "dependencies": {
     "@headlessui/react": "^2.2.9",
     "axios": "^1.13.6",
